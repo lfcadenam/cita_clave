@@ -1108,3 +1108,123 @@ ecalculateLunchForDate(): Recalcula o elimina el bloque flexible retornando al h
      - Añadidas 3 pruebas en 	ests/Feature/AppointmentEmailNotificationTest.php validando que con la bandera en alse no se dispare ningún email en creación, pago ni cron 24h.
      - Corregida aserción de modo de vista 'hibrido' en 	ests/Feature/BeautyBookingAdminTest.php.
      - Suite completa ejecutada con éxito: **88/88 pruebas aprobadas al 100% (473 aserciones)** en 11.69s.
+---
+
+### ⏰ Registro #064 — División Inteligente del Programador de Recordatorios (L-V y Sábados con Ley Emiliani)
+* **Fecha:** 30 de Noviembre de 2026
+* **Responsable:** Nuvex Tecnología
+* **Solicitud:** Partir en dos el proceso de ejecución de recordatorios: uno de lunes a viernes que valide las citas del día siguiente a la ejecución, y otro los sábados que valide las citas del siguiente día hábil (lunes o martes si el lunes es festivo en Colombia).
+* **Actividades Realizadas:**
+  1. **Motor de Días Festivos Colombianos (ColombianHolidayService.php):**
+     - Algoritmo completo de la **Ley 51 de 1983 (Ley Emiliani)** que gestiona con precisión los 18 festivos anuales de Colombia: 6 fijos, 7 trasladables al lunes siguiente y 5 móviles basados en el cómputo de Pascua (easter_days).
+     - Métodos isHoliday(), getHolidayName(), isBusinessDay() y getNextBusinessDay().
+  2. **Arquitectura Dual del Programador (outes/console.php):**
+     - ppointments-reminders-weekdays: Ejecutado de Lunes a Viernes a las 10:00 AM (o $reminderTime dinámico) con --target=tomorrow procesando citas de martes a sábado.
+     - ppointments-reminders-saturdays: Ejecutado solo los Sábados a las 10:00 AM con --target=next-business-day procesando citas del lunes o martes en caso de puente festivo.
+  3. **Comando Artisan Enriquecido (SendAppointmentRemindersCommand.php):**
+     - Parámetro --target=auto|tomorrow|next-day|next-business-day con detección automática de fines de semana y reporte enriquecido en logs.
+  4. **Adaptabilidad en Mensajería (WhatsApp & Email):**
+     - Saludos y asuntos dinámicos (*"¡Tu cita es mañana!"* vs *"¡Recordatorio de tu próxima cita! este lunes..."*) evitando que las clientas que reciben aviso el sábado piensen que su cita es el domingo.
+  5. **Panel SuperAdmin Filament (ReminderSettingsPage.php y Blade):**
+     - Métricas duales en cabecera (Mañana L-V y Siguiente Hábil para Sábados con indicador de festivo).
+     - Botones de acceso rápido 📅 Mañana y 🗓️ Siguiente Hábil en el disparador manual.
+  6. **QA y Certificación Automatizada:**
+     - 	ests/Unit/ColombianHolidayServiceTest.php: 6/6 tests pasando (18 aserciones).
+     - 	ests/Feature/DualScheduleAppointmentReminderTest.php: 3/3 tests pasando (15 aserciones).
+     - 	ests/Feature/AppointmentEmailNotificationTest.php: 7/7 tests pasando (17 aserciones). Total: 16/16 tests pasando al 100%.
+  7. **Columna de Estado de Canal WhatsApp en Historial:**
+     - Migración 2026_11_30_092000_add_reminder_whatsapp_status_to_appointments_table.php añadiendo eminder_whatsapp_status y eminder_whatsapp_error.
+     - Persistencia del estado técnico del despacho en SendAppointmentRemindersCommand.php y WhatsAppNotificationService.php.
+     - Accesor inteligente getEffectiveReminderWhatsAppStatusAttribute() en Appointment.php.
+     - Columna "Canal WhatsApp" integrada con badges de estado en el Frontend Angular (dmin-superadmin.component.html) y en Filament (eminder-settings.blade.php).
+
+---
+
+### 🏢 Registro #065 — Paridad SuperAdmin: Configuración Integral de Salones / Tenants en Angular SPA
+* **Fecha:** 30 de Noviembre de 2026
+* **Responsable:** Nuvex Tecnología
+* **Solicitud:** Iniciar la Fase 1 del plan de paridad funcional de Filament SuperAdmin hacia Angular SPA para la gobernanza total de salones multi-tenant.
+* **Actividades Realizadas:**
+  1. **Backend API REST SuperAdmin (SuperAdminController.php & routes/api.php):**
+     - Endpoint 'GET /api/v1/super-admin/tenants' enriquecido con 'withCount(['appointments', 'users'])'.
+     - Nuevo endpoint 'GET /api/v1/super-admin/tenants/{id}' ('showTenant') para consulta detallada.
+     - 'createTenant' y 'updateTenant' ampliados para soportar todos los campos del modelo:
+       - *Identidad:* 'short_name', 'business_type', 'slug', 'domain', 'logo_path', 'primary_color'.
+       - *Ubicación:* 'whatsapp_number', 'phone', 'email', 'city', 'address', 'schedule_summary', 'specialties'.
+       - *Cobros:* 'nequi_phone', 'nequi_account_holder', 'nequi_account_type', 'bold_api_key', 'bold_secret_key'.
+       - *WhatsApp:* 'whatsapp_driver', 'meta_phone_number_id', 'meta_waba_id', 'meta_verify_token', 'meta_access_token'.
+       - *Suscripción SaaS:* 'plan_name', 'subscription_status', 'max_appointments_per_month', 'is_active'.
+  2. **Modelos y Servicios en Angular SPA:**
+     - Interfaz 'SuperTenant' en 'super-admin.models.ts' completada con los campos tipificados de los 5 pilares funcionales.
+     - Métodos 'createTenant(Partial<SuperTenant>)', 'updateTenant(id, Partial<SuperTenant>)' y 'getTenant(id)' en 'super-admin.service.ts'.
+  3. **Modal Tabulado Nuvex Modern Curve UI (admin-superadmin.component.ts/.html):**
+     - Modal amplio de 5 pestañas estilo cápsula ('identity', 'location', 'payments', 'whatsapp', 'subscription').
+     - Campos protegidos con toggle de visibilidad para 'bold_secret_key' y 'meta_access_token'.
+     - Toggle operativo visual para el estado activo/desactivado del salón.
+     - Indicador reactivo de guardado ('isSavingTenant') con spinner y notificación toast Nuvex.
+  4. **Tabla de Salones Enriquecida:**
+     - Columnas: Salón & Negocio (con pastilla de color corporativo), Ubicación & Contacto, Plan SaaS (badges diferenciados), Citas / Cuota mensual, Canal WhatsApp y Estado.
+  5. **QA y Certificación:**
+     - Nueva prueba 'test_super_admin_can_view_and_update_full_tenant_via_api' en 'SuperAdminMultiTenantTest.php' (10/10 pruebas pasando al 100% con 69 aserciones).
+     - 'npm run build' en Angular: Compilación limpia exitosa en 10.5 segundos con 0 errores.
+---
+
+### ✉️ Registro #066 — Paridad SuperAdmin: Módulo de Plantillas de Correo Transaccional en Angular SPA
+* **Fecha:** 30 de Noviembre de 2026
+* **Responsable:** Nuvex Tecnología
+* **Solicitud:** Implementar la Fase 2 del plan de paridad funcional para traer el módulo completo de Plantillas de Correo Transaccional desde Filament hacia la aplicación Angular SPA.
+* **Actividades Realizadas:**
+  1. **Backend API REST SuperAdmin (SuperAdminController.php & routes/api.php):**
+     - Endpoint 'GET /api/v1/super-admin/email-templates':
+       - Catálogo completo de las 4 plantillas transaccionales ('reminder-24h', 'booked-admin', 'booked-client', 'payment-confirmed').
+       - Estado del servidor SMTP (mailer, host, port, encryption, from_address, is_configured).
+       - Reciente selector de citas ('recent_appointments') para hidratación en vivo.
+     - Endpoint 'GET /api/v1/super-admin/email-templates/{key}/preview?appointment_id=X':
+       - Renderizado dinámico de la clase Mailable asociada con captura de 'subject' y 'html'.
+       - Fallback robusto con Mock de datos en caso de bases de datos limpias.
+     - Endpoint 'POST /api/v1/super-admin/email-templates/{key}/send-test':
+       - Despacho inmediato del correo Mailable vía 'Mail::to()->send(...)'.
+  2. **Modelos y Servicios en Angular SPA (super-admin.models.ts & super-admin.service.ts):**
+     - Interfaces: 'EmailTemplateItem', 'SmtpStatusInfo', 'RecentAppointmentPreviewItem', 'EmailTemplatesCatalogData' y 'EmailTemplatePreviewResult'.
+     - Métodos del servicio: 'getEmailTemplates()', 'getEmailTemplatePreview(key, appointmentId)' y 'sendTestEmail(key, email, appointmentId)'.
+  3. **Interfaz Nuvex Modern Curve UI en Angular (admin-superadmin.component.ts/.html):**
+     - Pestaña 'emails' en el selector superior: 'Plantillas de Correo'.
+     - Banner de estado SMTP con host, puerto, cifrado y remitente oficial.
+     - Split Layout (12 cols):
+       - Columna Izquierda: Tarjetas de selección con badges temáticos ('CRON DIARIO 24H', 'INSTANTÁNEO', 'APROBACIÓN VIP'), panel de detalles y variables dinámicas inyectables, y sandbox para disparo de prueba.
+       - Columna Derecha: Previsualizador interactivo con switch responsive (Desktop 620px / Móvil 380px), canvas de simulación de correo e iframe seguro con 'srcdoc'.
+  4. **QA y Certificación:**
+     - Nueva prueba 'test_super_admin_can_access_email_templates_api_endpoints' en 'SuperAdminMultiTenantTest.php' (11/11 tests pasando, 85 aserciones).
+     - Compilación limpia de Angular Frontend ('npm run build') en 10.4 segundos con 0 errores.
+---
+
+### 🌐 Registro #067 — Paridad SuperAdmin: Monitor de Infraestructura y Feed Global de Citas en Angular SPA
+* **Fecha:** 30 de Noviembre de 2026
+* **Responsable:** Nuvex Tecnología
+* **Solicitud:** Implementar la Fase 3 del plan de paridad funcional para dotar a la pestaña "Vista Global & KPIs" (?tab=all) de un dashboard de infraestructura, métricas clave avanzadas, Spotlight Card y Feed Global de Reservas.
+* **Actividades Realizadas:**
+  1. **Backend API REST SuperAdmin (SuperAdminController.php):**
+     - Métricas globales sin restricción de inquilino (withoutGlobalScopes): confirmed_appointments_count, 	otal_deposits, 	otal_services, 	otal_revenue.
+     - Matriz de Salud de Infraestructura: Conexión PDO a MySQL (db_connected), Gateway WhatsApp (whatsapp_gateway), Hora oficial del servidor (server_time), Entorno (environment).
+     - Directorio de Salones Destacados (	op_tenants) con conteo de citas (ppointments_count).
+     - Feed Global de Citas Recientes (ecent_appointments) con relaciones a service y 	enant.
+  2. **Modelos y Servicios en Angular SPA (super-admin.models.ts & super-admin.component.ts):**
+     - Enriquecimiento de PlatformAnalytics con todas las propiedades de infraestructura, salones y feed transversal.
+     - Helper de formateo de estados de cita getAppointmentStatusBadge(status) con etiquetas y badges acordes al sistema de diseño.
+  3. **Interfaz Nuvex Modern Curve UI en Angular (dmin-superadmin.component.html):**
+     - **Hero Header Nuvex SaaS Core:** Tarjeta curva degradada obsidiana/índigo con badge pulsante en vivo, reloj de servidor COT en tiempo real y botón de acceso rápido para registro de salones.
+     - **4 Tarjetas KPI Nuvex:**
+       - Salones en Red con porcentaje de operatividad en vivo.
+       - Citas Totales con contador de citas confirmadas con abono.
+       - Abonos Recaudados (COP) con desglose de facturación global.
+       - Servicios Activos en catálogo multi-tenant.
+     - **Fila Media:**
+       - *Spotlight Card Oscuro:* Estado del Ecosistema Nuvex (BD MySQL PDO, WhatsApp Cloud API, Cron de recordatorios 24h, Aislamiento blindado por TenantScope y accesos directos).
+       - *Directorio de Salones Destacados:* Mini-cards con logotipo/color primario, ciudad, slug, plan SaaS, volumen de citas y botón de gestión inmediata.
+     - **Feed Transversal de Reservas Recientes:**
+       - Tabla con ID/código de reserva #PA-..., salón con píldora de color, clienta con teléfono, servicio agendado, fecha/hora, abono pagado vs total y badge de estado reactivo.
+     - Separación y limpieza de pestañas: la tabla completa de salones queda aislada en ctiveTab() === 'tenants' y la de usuarios en ctiveTab() === 'users'.
+  4. **QA y Certificación Automatizada:**
+     - php artisan test tests/Feature/SuperAdminMultiTenantTest.php: 11/11 tests pasando (85 aserciones) en 2.78s.
+     - 
+pm run build en Angular: Compilación limpia exitosa en 10.5s con 0 errores.

@@ -21,9 +21,12 @@ class AppointmentReminder24hClientMail extends Mailable
     {
         $tenantName = $this->appointment->tenant?->displayName ?? 'Estudio Paola Aguilera';
         $timeStr = substr($this->appointment->start_time, 0, 5);
+        $dateObj = $this->appointment->appointment_date ? \Carbon\Carbon::parse($this->appointment->appointment_date) : null;
+        $isTomorrow = $dateObj ? $dateObj->isTomorrow() : true;
+        $dayPhrase = $isTomorrow ? 'mañana' : ('el ' . $dateObj->locale('es')->isoFormat('dddd D [de] MMMM'));
 
         return new Envelope(
-            subject: "⏰ Recordatorio: Tu cita es mañana a las {$timeStr} en {$tenantName} — Confirma tu asistencia",
+            subject: "⏰ Recordatorio: Tu cita es {$dayPhrase} a las {$timeStr} en {$tenantName} — Confirma tu asistencia",
         );
     }
 
@@ -34,11 +37,14 @@ class AppointmentReminder24hClientMail extends Mailable
 
         $ownerName = $tenant?->displayName ?? 'Paola Aguilera';
         $phoneClean = preg_replace('/\D/', '', $tenant?->whatsapp_number ?: ($tenant?->phone ?: '3103248385'));
-        $dateFormatted = $this->appointment->appointment_date ? $this->appointment->appointment_date->format('d/m/Y') : 'mañana';
+        $dateObj = $this->appointment->appointment_date ? \Carbon\Carbon::parse($this->appointment->appointment_date) : null;
+        $isTomorrow = $dateObj ? $dateObj->isTomorrow() : true;
+        $dateFormatted = $dateObj ? $dateObj->format('d/m/Y') : 'mañana';
+        $dayWord = $isTomorrow ? "mañana {$dateFormatted}" : ('el ' . $dateObj->locale('es')->isoFormat('dddd D/MM/YYYY'));
         $timeFormatted = substr($this->appointment->start_time, 0, 5);
 
         // Pre-filled WhatsApp message for 1-click confirmation directly to the salon owner
-        $confirmMsg = urlencode("Hola {$ownerName}, confirmo mi asistencia a mi cita de {$service?->name} para mañana {$dateFormatted} a las {$timeFormatted}. (Cita #{$this->appointment->appointment_number})");
+        $confirmMsg = urlencode("Hola {$ownerName}, confirmo mi asistencia a mi cita de {$service?->name} para {$dayWord} a las {$timeFormatted}. (Cita #{$this->appointment->appointment_number})");
         $confirmWhatsappUrl = "https://wa.me/57{$phoneClean}?text={$confirmMsg}";
 
         $voucherUrl = url('/citas/' . $this->appointment->appointment_number);

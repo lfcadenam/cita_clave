@@ -1,14 +1,20 @@
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute } from '@angular/router';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { AuthService } from '../../../core/services/auth.service';
 import { 
   SuperAdminService, 
   PlatformAnalytics, 
   SuperTenant, 
   SuperUser,
-  ReminderSettingsData 
+  ReminderSettingsData,
+  EmailTemplatesCatalogData,
+  EmailTemplateItem,
+  EmailTemplatePreviewResult,
+  SmtpStatusInfo,
+  RecentAppointmentPreviewItem
 } from '../../../core/services/super-admin.service';
 import { NuvexNotificationService } from '../../../core/services/nuvex-notification.service';
 
@@ -24,13 +30,29 @@ export class AdminSuperAdminComponent implements OnInit {
   private superAdminService = inject(SuperAdminService);
   private nuvexNotify = inject(NuvexNotificationService);
   private route = inject(ActivatedRoute);
+  private sanitizer = inject(DomSanitizer);
 
   readonly isSuperAdmin = this.authService.isSuperAdmin;
-  readonly activeTab = signal<'all' | 'tenants' | 'users' | 'reminders'>('all');
+  readonly activeTab = signal<'all' | 'tenants' | 'users' | 'reminders' | 'emails'>('all');
 
   readonly superAnalytics = signal<PlatformAnalytics | null>(null);
   readonly superTenants = signal<SuperTenant[]>([]);
   readonly superUsers = signal<SuperUser[]>([]);
+
+  // Estado de Plantillas de Correo Electrónico
+  readonly emailTemplatesData = signal<EmailTemplatesCatalogData | null>(null);
+  readonly selectedTemplateKey = signal<string>('reminder-24h');
+  readonly previewDevice = signal<'desktop' | 'mobile'>('desktop');
+  readonly selectedAppointmentId = signal<number | null>(null);
+  readonly previewHtml = signal<string>('');
+  readonly previewSubject = signal<string>('');
+  readonly isLoadingPreview = signal<boolean>(false);
+  readonly testEmailAddress = signal<string>('admin@nuvex-tecnologia.com');
+  readonly isSendingTestEmail = signal<boolean>(false);
+
+  readonly safePreviewHtml = computed(() => {
+    return this.sanitizer.bypassSecurityTrustHtml(this.previewHtml());
+  });
 
   // Estado del Programador de Recordatorios
   readonly reminderSettings = signal<ReminderSettingsData | null>(null);
@@ -47,13 +69,45 @@ export class AdminSuperAdminComponent implements OnInit {
 
   readonly showTenantModal = signal<boolean>(false);
   readonly editingTenant = signal<SuperTenant | null>(null);
-  tenantForm = {
-    name: '',
-    slug: '',
-    domain: '',
-    phone: '',
-    email: ''
-  };
+  readonly tenantModalTab = signal<'identity' | 'location' | 'payments' | 'whatsapp' | 'subscription'>('identity');
+  readonly isSavingTenant = signal<boolean>(false);
+  readonly showBoldSecret = signal<boolean>(false);
+  readonly showMetaToken = signal<boolean>(false);
+
+  tenantForm = this.getEmptyTenantForm();
+
+  private getEmptyTenantForm() {
+    return {
+      name: '',
+      short_name: '',
+      business_type: 'ESTUDIO DE BELLEZA',
+      slug: '',
+      domain: '',
+      logo_path: '',
+      primary_color: '#0d9488',
+      whatsapp_number: '',
+      phone: '',
+      email: '',
+      city: 'Bogotá',
+      address: '',
+      schedule_summary: 'Lunes a Sábado 8:00 AM - 6:00 PM | Almuerzo 1:00 PM - 2:00 PM',
+      specialties: 'Pestañas · Cejas · Faciales · Micropigmentación',
+      nequi_phone: '',
+      nequi_account_holder: '',
+      nequi_account_type: 'Personal',
+      bold_api_key: '',
+      bold_secret_key: '',
+      whatsapp_driver: 'meta',
+      meta_phone_number_id: '',
+      meta_waba_id: '',
+      meta_verify_token: 'nuvex_meta_verify_2026',
+      meta_access_token: '',
+      plan_name: 'Pro Salon',
+      subscription_status: 'active',
+      max_appointments_per_month: 500,
+      is_active: true
+    };
+  }
 
   readonly showUserModal = signal<boolean>(false);
   readonly editingUser = signal<SuperUser | null>(null);
@@ -77,10 +131,12 @@ export class AdminSuperAdminComponent implements OnInit {
 
       this.route.queryParamMap.subscribe(params => {
         const tab = params.get('tab');
-        if (tab === 'tenants' || tab === 'users' || tab === 'reminders') {
+        if (tab === 'tenants' || tab === 'users' || tab === 'reminders' || tab === 'emails') {
           this.activeTab.set(tab);
           if (tab === 'reminders') {
             this.loadReminderSettings();
+          } else if (tab === 'emails') {
+            this.loadEmailTemplates();
           }
         } else {
           this.activeTab.set('all');
@@ -89,11 +145,83 @@ export class AdminSuperAdminComponent implements OnInit {
     }
   }
 
-  setActiveTab(tab: 'all' | 'tenants' | 'users' | 'reminders'): void {
+  get selectedEmailTemplate(): EmailTemplateItem | undefined {
+    return this.emailTemplatesData()?.templates.find(t => t.id === this.selectedTemplateKey());
+  }
+
+  setActiveTab(tab: 'all' | 'tenants' | 'users' | 'reminders' | 'emails'): void {
     this.activeTab.set(tab);
     if (tab === 'reminders') {
       this.loadReminderSettings();
+    } else if (tab === 'emails') {
+      this.loadEmailTemplates();
     }
+  }
+
+  loadEmailTemplates(): void {
+    this.superAdminService.getEmailTemplates().subscribe({
+      next: (data) => {
+        this.emailTemplatesData.set(data);
+        if (this.selectedAppointmentId() === null && data.recent_appointments?.length > 0) {
+          this.selectedAppointmentId.set(data.recent_appointments[0].id);
+        }
+        if (data.smtp?.from_address && (!this.testEmailAddress() || this.testEmailAddress() === 'admin@nuvex-tecnologia.com')) {
+          this.testEmailAddress.set(data.smtp.from_address);
+        }
+        this.loadEmailPreview();
+      },
+      error: (err) => console.error('Error al cargar catálogo de plantillas de correo:', err)
+    });
+  }
+
+  selectEmailTemplate(key: string): void {
+    this.selectedTemplateKey.set(key);
+    this.loadEmailPreview();
+  }
+
+  setPreviewDevice(device: 'desktop' | 'mobile'): void {
+    this.previewDevice.set(device);
+  }
+
+  onSelectAppointmentForPreview(event: Event): void {
+    const val = (event.target as HTMLSelectElement).value;
+    this.selectedAppointmentId.set(val ? Number(val) : null);
+    this.loadEmailPreview();
+  }
+
+  loadEmailPreview(): void {
+    this.isLoadingPreview.set(true);
+    this.superAdminService.getEmailTemplatePreview(this.selectedTemplateKey(), this.selectedAppointmentId() ?? undefined).subscribe({
+      next: (res) => {
+        this.isLoadingPreview.set(false);
+        this.previewHtml.set(res.html);
+        this.previewSubject.set(res.subject);
+      },
+      error: (err) => {
+        this.isLoadingPreview.set(false);
+        console.error('Error al cargar previsualización de correo:', err);
+      }
+    });
+  }
+
+  sendTestEmail(): void {
+    const email = this.testEmailAddress().trim();
+    if (!email) {
+      this.nuvexNotify.error('Correo requerido', 'Ingresa una dirección de correo para la prueba.');
+      return;
+    }
+
+    this.isSendingTestEmail.set(true);
+    this.superAdminService.sendTestEmail(this.selectedTemplateKey(), email, this.selectedAppointmentId() ?? undefined).subscribe({
+      next: (res) => {
+        this.isSendingTestEmail.set(false);
+        this.nuvexNotify.success('Correo enviado', res.message || 'El correo ha sido despachado exitosamente.');
+      },
+      error: (err) => {
+        this.isSendingTestEmail.set(false);
+        this.nuvexNotify.error('Fallo de envío', err?.error?.message || 'No fue posible despachar el correo de prueba.');
+      }
+    });
   }
 
   loadSuperAdminData(): void {
@@ -115,45 +243,70 @@ export class AdminSuperAdminComponent implements OnInit {
 
   openCreateTenantModal(): void {
     this.editingTenant.set(null);
-    this.tenantForm = {
-      name: '',
-      slug: '',
-      domain: '',
-      phone: '',
-      email: ''
-    };
+    this.tenantModalTab.set('identity');
+    this.tenantForm = this.getEmptyTenantForm();
+    this.showBoldSecret.set(false);
+    this.showMetaToken.set(false);
     this.showTenantModal.set(true);
   }
 
   openEditTenantModal(tenant: SuperTenant): void {
     this.editingTenant.set(tenant);
+    this.tenantModalTab.set('identity');
     this.tenantForm = {
-      name: tenant.name,
-      slug: tenant.slug,
+      name: tenant.name || '',
+      short_name: tenant.short_name || '',
+      business_type: tenant.business_type || 'ESTUDIO DE BELLEZA',
+      slug: tenant.slug || '',
       domain: tenant.domain || '',
+      logo_path: tenant.logo_path || '',
+      primary_color: tenant.primary_color || '#0d9488',
+      whatsapp_number: tenant.whatsapp_number || '',
       phone: tenant.phone || '',
-      email: tenant.email || ''
+      email: tenant.email || '',
+      city: tenant.city || 'Bogotá',
+      address: tenant.address || '',
+      schedule_summary: tenant.schedule_summary || '',
+      specialties: tenant.specialties || '',
+      nequi_phone: tenant.nequi_phone || '',
+      nequi_account_holder: tenant.nequi_account_holder || '',
+      nequi_account_type: tenant.nequi_account_type || 'Personal',
+      bold_api_key: tenant.bold_api_key || '',
+      bold_secret_key: tenant.bold_secret_key || '',
+      whatsapp_driver: tenant.whatsapp_driver || 'meta',
+      meta_phone_number_id: tenant.meta_phone_number_id || '',
+      meta_waba_id: tenant.meta_waba_id || '',
+      meta_verify_token: tenant.meta_verify_token || '',
+      meta_access_token: tenant.meta_access_token || '',
+      plan_name: tenant.plan_name || 'Pro Salon',
+      subscription_status: tenant.subscription_status || 'active',
+      max_appointments_per_month: tenant.max_appointments_per_month ?? 500,
+      is_active: tenant.is_active ?? true
     };
+    this.showBoldSecret.set(false);
+    this.showMetaToken.set(false);
     this.showTenantModal.set(true);
   }
 
   saveTenant(): void {
-    if (!this.tenantForm.name.trim()) return;
+    if (!this.tenantForm.name.trim()) {
+      this.nuvexNotify.error('Campo requerido', 'El nombre comercial o razón social es obligatorio.');
+      return;
+    }
+
+    this.isSavingTenant.set(true);
 
     if (this.editingTenant()) {
-      this.superAdminService.updateTenant(this.editingTenant()!.id, {
-        name: this.tenantForm.name,
-        domain: this.tenantForm.domain,
-        phone: this.tenantForm.phone,
-        email: this.tenantForm.email
-      }).subscribe({
+      this.superAdminService.updateTenant(this.editingTenant()!.id, this.tenantForm).subscribe({
         next: () => {
+          this.isSavingTenant.set(false);
           this.showTenantModal.set(false);
           this.editingTenant.set(null);
           this.loadSuperAdminData();
-          this.nuvexNotify.success('Salón actualizado', 'Los datos del salón han sido actualizados exitosamente.');
+          this.nuvexNotify.success('Salón actualizado', 'Los datos y configuraciones del salón han sido actualizados exitosamente.');
         },
         error: (err) => {
+          this.isSavingTenant.set(false);
           this.nuvexNotify.error('Error', err?.error?.message || 'No fue posible actualizar el salón.');
         }
       });
@@ -162,12 +315,14 @@ export class AdminSuperAdminComponent implements OnInit {
 
     this.superAdminService.createTenant(this.tenantForm).subscribe({
       next: () => {
+        this.isSavingTenant.set(false);
         this.showTenantModal.set(false);
         this.editingTenant.set(null);
         this.loadSuperAdminData();
         this.nuvexNotify.success('Salón registrado', 'El nuevo salón inquilino ha sido configurado en Nuvex.');
       },
       error: (err) => {
+        this.isSavingTenant.set(false);
         this.nuvexNotify.error('Error', err?.error?.message || 'No fue posible crear el salón.');
       }
     });
@@ -293,6 +448,29 @@ export class AdminSuperAdminComponent implements OnInit {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(amount);
   }
 
+  getAppointmentStatusBadge(status: string): { label: string; class: string } {
+    const s = (status || '').toLowerCase();
+    switch (s) {
+      case 'confirmed':
+      case 'confirmada':
+        return { label: 'Confirmada', class: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' };
+      case 'completed':
+      case 'completada':
+        return { label: 'Completada', class: 'bg-blue-50 text-blue-700 border border-blue-200/80' };
+      case 'pending':
+      case 'pendiente':
+        return { label: 'Pendiente', class: 'bg-amber-50 text-amber-700 border border-amber-200/80' };
+      case 'cancelled':
+      case 'cancelada':
+        return { label: 'Cancelada', class: 'bg-rose-50 text-rose-700 border border-rose-200/80' };
+      case 'no_show':
+      case 'no asistió':
+        return { label: 'No Asistió', class: 'bg-slate-100 text-slate-600 border border-slate-200/80' };
+      default:
+        return { label: status || 'Agendada', class: 'bg-purple-50 text-purple-700 border border-purple-200/80' };
+    }
+  }
+
   // =========================================================================
   // GESTIÓN DE HORARIOS Y AUTOMATIZACIONES DE RECORDATORIOS
   // =========================================================================
@@ -336,6 +514,23 @@ export class AdminSuperAdminComponent implements OnInit {
         this.nuvexNotify.error('Error al guardar', err?.error?.message || 'No fue posible guardar la configuración.');
       }
     });
+  }
+
+  setManualDatePreset(type: 'tomorrow' | 'next_business_day'): void {
+    if (type === 'tomorrow') {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      this.manualDate.set(tomorrow.toISOString().split('T')[0]);
+    } else if (type === 'next_business_day') {
+      const bizDate = this.reminderSettings()?.next_business_day_info?.date;
+      if (bizDate) {
+        this.manualDate.set(bizDate);
+      } else {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        this.manualDate.set(tomorrow.toISOString().split('T')[0]);
+      }
+    }
   }
 
   triggerManualExecution(): void {

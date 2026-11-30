@@ -74,6 +74,8 @@ class Appointment extends Model
         'verification_notes',
         'verified_at',
         'reminder_24h_sent_at',
+        'reminder_whatsapp_status',
+        'reminder_whatsapp_error',
         'attendance_confirmed_at',
         'payment_gateway_reference',
         'payment_gateway_payload',
@@ -378,5 +380,26 @@ class Appointment extends Model
     public function getNotificationNickname(): string
     {
         return $this->getNotificationClientName();
+    }
+
+    /**
+     * Estado efectivo de la notificación de recordatorio por WhatsApp.
+     * Retorna: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending'
+     */
+    public function getEffectiveReminderWhatsAppStatusAttribute(): string
+    {
+        if (!empty($this->attendance_confirmed_at)) {
+            return 'confirmed';
+        }
+
+        if (!empty($this->reminder_whatsapp_status)) {
+            return $this->reminder_whatsapp_status;
+        }
+
+        if (!empty($this->reminder_24h_sent_at)) {
+            return !empty($this->client_phone) ? 'sent' : 'missing_phone';
+        }
+
+        return 'pending';
     }
 }

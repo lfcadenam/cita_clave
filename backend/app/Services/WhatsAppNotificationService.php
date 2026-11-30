@@ -374,6 +374,7 @@ class WhatsAppNotificationService
 
         $appointment->loadMissing(['tenant', 'service', 'customer']);
         $salonName = $appointment->tenant?->name ?: 'Paola Aguilera Belleza & Estética';
+        $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
@@ -382,13 +383,19 @@ class WhatsAppNotificationService
         $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
         $portalUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
 
-        $message = "🌸 *¡Tu cita es mañana!*\n\n"
+        $appointmentDate = Carbon::parse($appointment->appointment_date);
+        $isTomorrow = $appointmentDate->isTomorrow();
+        $greetingDay = $isTomorrow ? 'mañana' : 'este ' . $appointmentDate->locale('es')->isoFormat('dddd D [de] MMMM');
+        $headerTitle = $isTomorrow ? '🌸 *¡Tu cita es mañana!*' : '🌸 *¡Recordatorio de tu próxima cita!*';
+        $footerFarewell = $isTomorrow ? '🫶🏻¡Te esperamos mañana!🫶🏻' : '🫶🏻¡Te esperamos con gusto!🫶🏻';
+
+        $message = "{$headerTitle}\n\n"
             . "🫧Hola {$clientName}, 🤍\n\n"
-            . "✨Te recordamos que mañana te esperamos en La Belle Nails para tu cita:\n\n"
+            . "✨Te recordamos que {$greetingDay} te esperamos en {$salonName} para tu cita:\n\n"
             . "💅 *Servicio:* {$serviceName}\n"
             . "📅 *Fecha:* {$dateFormatted}\n"
             . "⏰ *Hora:* {$startTime}\n"
-            . "📍 *Lugar:* La Belle Nails Bogotá • Paola Aguilera (Bogotá)\n\n"
+            . "📍 *Lugar:* {$salonName} ({$salonCity})\n\n"
             . "✨ *¿Nos confirmas tu asistencia? Entra al link y confirma:*\n"
             . "{$confirmationUrl}\n\n"
             . "♥️ *Ten en cuenta nuestras políticas de agenda:*\n\n"
@@ -396,7 +403,7 @@ class WhatsAppNotificationService
             . "✨ Una vez confirmada la cita, en caso de no asistir, el servicio será cobrado en su totalidad, ya que el espacio ha sido reservado exclusivamente para ti.\n\n"
             . "✨ Contamos con un tiempo máximo de espera de 15 minutos.\n\n"
             . "🤍 Gracias por ayudarnos a cuidar nuestra agenda y por valorar nuestro tiempo y trabajo.\n\n"
-            . "🫶🏻¡Te esperamos mañana!🫶🏻";
+            . "{$footerFarewell}";
 
         $sent = $this->dispatchAppointmentNotification(
             appointment: $appointment,
@@ -416,6 +423,13 @@ class WhatsAppNotificationService
         if ($sent) {
             $appointment->update([
                 'reminder_24h_sent_at' => now(),
+                'reminder_whatsapp_status' => 'sent',
+                'reminder_whatsapp_error' => null,
+            ]);
+        } else {
+            $appointment->update([
+                'reminder_whatsapp_status' => 'failed',
+                'reminder_whatsapp_error' => 'Fallo en la entrega de WhatsApp',
             ]);
         }
 

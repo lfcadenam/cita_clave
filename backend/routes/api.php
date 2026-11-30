@@ -186,6 +186,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('super-admin')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/analytics', [SuperAdminController::class, 'analytics']);
         Route::get('/tenants', [SuperAdminController::class, 'tenants']);
+        Route::get('/tenants/{id}', [SuperAdminController::class, 'showTenant']);
         Route::post('/tenants', [SuperAdminController::class, 'createTenant']);
         Route::put('/tenants/{id}', [SuperAdminController::class, 'updateTenant']);
         Route::get('/users', [SuperAdminController::class, 'users']);
@@ -197,6 +198,11 @@ Route::prefix('v1')->group(function () {
         Route::get('/reminder-settings', [SuperAdminController::class, 'getReminderSettings']);
         Route::put('/reminder-settings', [SuperAdminController::class, 'updateReminderSettings']);
         Route::post('/reminder-settings/trigger-manual', [SuperAdminController::class, 'triggerManualReminders']);
+
+        // Plantillas de Correo Electrónico
+        Route::get('/email-templates', [SuperAdminController::class, 'getEmailTemplates']);
+        Route::get('/email-templates/{key}/preview', [SuperAdminController::class, 'previewEmailTemplate']);
+        Route::post('/email-templates/{key}/send-test', [SuperAdminController::class, 'sendTestEmail']);
     });
 
 });

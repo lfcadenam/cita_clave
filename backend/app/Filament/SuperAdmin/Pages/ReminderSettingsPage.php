@@ -135,6 +135,58 @@ class ReminderSettingsPage extends Page
     }
 
     /**
+     * Establece una fecha sugerida en el formulario de prueba
+     */
+    public function setDatePreset(string $type): void
+    {
+        $tz = 'America/Bogota';
+        $now = Carbon::now($tz);
+        $holidayService = app(\App\Services\ColombianHolidayService::class);
+
+        if ($type === 'tomorrow') {
+            $this->testDate = Carbon::tomorrow($tz)->toDateString();
+        } elseif ($type === 'next_business_day') {
+            $this->testDate = $holidayService->getNextBusinessDay($now)->toDateString();
+        }
+    }
+
+    /**
+     * Información del siguiente día hábil (lógica para sábados y puentes festivos)
+     */
+    public function getNextBusinessDayInfoProperty(): array
+    {
+        $tz = 'America/Bogota';
+        $now = Carbon::now($tz);
+        $holidayService = app(\App\Services\ColombianHolidayService::class);
+        $nextBusinessDay = $holidayService->getNextBusinessDay($now);
+        $targetDateStr = $nextBusinessDay->toDateString();
+
+        $nextMonday = $now->copy()->next(Carbon::MONDAY);
+        $isMondayHoliday = $holidayService->isHoliday($nextMonday);
+        $holidayName = $isMondayHoliday ? $holidayService->getHolidayName($nextMonday) : null;
+
+        $pendingCount = Appointment::withoutGlobalScopes()
+            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereDate('appointment_date', $targetDateStr)
+            ->whereNull('reminder_24h_sent_at')
+            ->count();
+
+        $totalCount = Appointment::withoutGlobalScopes()
+            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereDate('appointment_date', $targetDateStr)
+            ->count();
+
+        return [
+            'date' => $targetDateStr,
+            'day_name' => $nextBusinessDay->locale('es')->isoFormat('dddd D [de] MMMM'),
+            'is_monday_holiday' => $isMondayHoliday,
+            'holiday_name' => $holidayName,
+            'pending_count' => $pendingCount,
+            'total_count' => $totalCount,
+        ];
+    }
+
+    /**
      * Cantidad de citas confirmadas para mañana
      */
     public function getPendingTomorrowCountProperty(): int

@@ -2,7 +2,13 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { PlatformAnalytics, SuperTenant, SuperUser } from '../models/super-admin.models';
+import { 
+  PlatformAnalytics, 
+  SuperTenant, 
+  SuperUser,
+  EmailTemplatesCatalogData,
+  EmailTemplatePreviewResult
+} from '../models/super-admin.models';
 
 export * from '../models/super-admin.models';
 
@@ -34,8 +40,17 @@ export class SuperAdminService {
   /**
    * Crear nuevo tenant / salón.
    */
-  createTenant(payload: { name: string; slug?: string; domain?: string; phone?: string; email?: string }): Observable<SuperTenant> {
+  createTenant(payload: Partial<SuperTenant>): Observable<SuperTenant> {
     return this.http.post<{ success: boolean; data: SuperTenant }>(`${this.apiUrl}/tenants`, payload).pipe(
+      map(res => res.data)
+    );
+  }
+
+  /**
+   * Obtener detalle de un tenant / salón.
+   */
+  getTenant(id: number): Observable<SuperTenant> {
+    return this.http.get<{ success: boolean; data: SuperTenant }>(`${this.apiUrl}/tenants/${id}`).pipe(
       map(res => res.data)
     );
   }
@@ -119,6 +134,38 @@ export class SuperAdminService {
   triggerManualReminders(payload: { date?: string; force?: boolean }): Observable<{ success: boolean; message: string; output: string }> {
     return this.http.post<{ success: boolean; message: string; output: string }>(`${this.apiUrl}/reminder-settings/trigger-manual`, payload);
   }
+
+  /**
+   * Obtener catálogo de plantillas de correo y estado SMTP.
+   */
+  getEmailTemplates(): Observable<EmailTemplatesCatalogData> {
+    return this.http.get<{ success: boolean; data: EmailTemplatesCatalogData }>(`${this.apiUrl}/email-templates`).pipe(
+      map(res => res.data)
+    );
+  }
+
+  /**
+   * Obtener previsualización renderizada de una plantilla de correo.
+   */
+  getEmailTemplatePreview(key: string, appointmentId?: number): Observable<EmailTemplatePreviewResult> {
+    let url = `${this.apiUrl}/email-templates/${key}/preview`;
+    if (appointmentId) {
+      url += `?appointment_id=${appointmentId}`;
+    }
+    return this.http.get<{ success: boolean; data: EmailTemplatePreviewResult }>(url).pipe(
+      map(res => res.data)
+    );
+  }
+
+  /**
+   * Enviar correo de prueba con la plantilla seleccionada.
+   */
+  sendTestEmail(key: string, email: string, appointmentId?: number): Observable<{ success: boolean; message: string }> {
+    return this.http.post<{ success: boolean; message: string }>(`${this.apiUrl}/email-templates/${key}/send-test`, {
+      email,
+      appointment_id: appointmentId
+    });
+  }
 }
 
 export interface RecentReminderItem {
@@ -130,8 +177,27 @@ export interface RecentReminderItem {
   start_time: string;
   reminder_24h_sent_at: string;
   attendance_confirmed_at: string | null;
+  reminder_whatsapp_status?: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending' | string;
+  reminder_whatsapp_error?: string | null;
   tenant?: { id: number; name: string };
   service?: { id: number; name: string };
+}
+
+export interface ReminderScheduleItem {
+  name: string;
+  command: string;
+  frequency: string;
+  scope: string;
+  type: 'weekday' | 'saturday';
+}
+
+export interface NextBusinessDayInfo {
+  date: string;
+  day_name: string;
+  is_monday_holiday: boolean;
+  holiday_name: string | null;
+  pending_count: number;
+  total_count: number;
 }
 
 export interface ReminderSettingsData {
@@ -141,5 +207,7 @@ export interface ReminderSettingsData {
   timezone: string;
   pending_tomorrow_count: number;
   total_tomorrow_count: number;
+  next_business_day_info?: NextBusinessDayInfo;
+  schedules?: ReminderScheduleItem[];
   recent_reminders: RecentReminderItem[];
 }

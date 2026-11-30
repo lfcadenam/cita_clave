@@ -15,18 +15,19 @@ class SendAppointmentRemindersCommand extends Command
      *
      * @var string
      */
-    protected $signature = 'appointments:send-reminders {--date= : Fecha específica a recordar (Y-m-d). Por defecto mañana} {--force : Enviar incluso si ya se envió}';
+    protected $signature = 'appointments:send-reminders {--date= : Fecha específica a recordar (Y-m-d)} {--target=auto : Modo de cálculo (auto, tomorrow, next-day, next-business-day)} {--force : Enviar incluso si ya se envió}';
 
     /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Envía recordatorios (WhatsApp y Email) a las 10:00 AM del día anterior a clientas con citas confirmadas para reconfirmar su asistencia';
+    protected $description = 'Envía recordatorios (WhatsApp y Email) a clientas con citas confirmadas (Lunes a Viernes para día siguiente, Sábados para siguiente día hábil)';
 
     public function __construct(
         protected AppointmentMailNotificationService $mailService,
-        protected \App\Services\WhatsAppNotificationService $whatsAppService
+        protected \App\Services\WhatsAppNotificationService $whatsAppService,
+        protected \App\Services\ColombianHolidayService $holidayService
     ) {
         parent::__construct();
     }
@@ -37,10 +38,36 @@ class SendAppointmentRemindersCommand extends Command
     public function handle(): int
     {
         $tz = config('app.timezone', 'America/Bogota');
-        $targetDateStr = $this->option('date') ?: Carbon::tomorrow($tz)->toDateString();
+        $now = Carbon::now($tz);
+        $targetMode = strtolower((string) ($this->option('target') ?: 'auto'));
+        $explicitDate = $this->option('date');
+
+        if (!empty($explicitDate)) {
+            $targetDate = Carbon::parse($explicitDate, $tz);
+            $reasonDesc = "Fecha explícita proporcionada por parámetro: {$explicitDate}";
+        } elseif ($targetMode === 'next-business-day' || ($targetMode === 'auto' && $now->isSaturday())) {
+            $targetDate = $this->holidayService->getNextBusinessDay($now);
+            $holidayNote = '';
+            $nextMonday = $now->copy()->next(Carbon::MONDAY);
+            if ($this->holidayService->isHoliday($nextMonday)) {
+                $hName = $this->holidayService->getHolidayName($nextMonday);
+                $holidayNote = " (El lunes {$nextMonday->toDateString()} es festivo: '{$hName}', por lo que se salta al siguiente día hábil)";
+            }
+            $reasonDesc = "Siguiente día hábil tras fin de semana{$holidayNote}";
+        } else {
+            // tomorrow / next-day / auto (Lunes a Viernes)
+            $targetDate = Carbon::tomorrow($tz);
+            $reasonDesc = "Día siguiente inmediato (mañana)";
+        }
+
+        $targetDateStr = $targetDate->toDateString();
+        $targetDayName = $targetDate->locale('es')->isoFormat('dddd D [de] MMMM [de] YYYY');
         $force = (bool) $this->option('force');
 
-        $this->info("Buscando citas confirmadas para la fecha: {$targetDateStr} (recordatorio programado a las 10:00 AM del día anterior)...");
+        $this->info("=== Enrutador de Recordatorios de Citas CitaClave ===");
+        $this->info("Fecha de ejecución: {$now->toDateTimeString()} ({$now->locale('es')->isoFormat('dddd')})");
+        $this->info("Criterio: {$reasonDesc}");
+        $this->info("Buscando citas confirmadas para: {$targetDateStr} ({$targetDayName})...");
 
         $query = Appointment::withoutGlobalScopes()
             ->with(['tenant', 'service'])
@@ -77,16 +104,38 @@ class SendAppointmentRemindersCommand extends Command
             }
 
             $waSent = false;
+            $waStatus = 'missing_phone';
+            $waError = null;
+
             if (!empty($appointment->client_phone)) {
-                $waSent = $this->whatsAppService->sendReminder24h($appointment);
+                try {
+                    $waSent = $this->whatsAppService->sendReminder24h($appointment);
+                    $waStatus = $waSent ? 'sent' : 'failed';
+                    if (!$waSent) {
+                        $waError = 'Fallo al entregar mensaje vía WhatsApp';
+                    }
+                } catch (\Throwable $e) {
+                    $waSent = false;
+                    $waStatus = 'failed';
+                    $waError = mb_substr($e->getMessage(), 0, 250);
+                }
+            } else {
+                $waError = 'Sin teléfono registrado';
             }
+
+            $updatePayload = [
+                'reminder_whatsapp_status' => $waStatus,
+                'reminder_whatsapp_error' => $waError,
+            ];
 
             if ($mailSent || $waSent) {
                 $sentCount++;
-                $appointment->update(['reminder_24h_sent_at' => now()]);
+                $updatePayload['reminder_24h_sent_at'] = now();
+                $appointment->update($updatePayload);
                 $mailStatus = $this->mailService->isEnabled() ? ($mailSent ? 'Sí' : 'No') : 'Desactivado';
                 $this->info("   [OK] Recordatorio despachado (Email: {$mailStatus} | WhatsApp: " . ($waSent ? 'Sí' : 'No') . ").");
             } else {
+                $appointment->update($updatePayload);
                 $this->warn("   [ERROR] No se pudo enviar el recordatorio para #{$appointment->appointment_number}.");
             }
         }

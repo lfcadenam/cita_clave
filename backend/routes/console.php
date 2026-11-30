@@ -23,12 +23,29 @@ try {
     $isReminderEnabled = true;
 }
 
-// Programador diario de recordatorios (ejecutado por el contenedor scheduler o cron)
+// Programador de recordatorios inteligente CitaClave (ejecutado por el contenedor scheduler o cron)
 if ($isReminderEnabled && !empty($reminderTime)) {
-    Schedule::command('appointments:send-reminders')
+    // 1. Lunes a Viernes: Procesa citas del día siguiente inmediato (Martes a Sábado)
+    Schedule::command('appointments:send-reminders --target=tomorrow')
+        ->days([
+            \Illuminate\Console\Scheduling\Schedule::MONDAY,
+            \Illuminate\Console\Scheduling\Schedule::TUESDAY,
+            \Illuminate\Console\Scheduling\Schedule::WEDNESDAY,
+            \Illuminate\Console\Scheduling\Schedule::THURSDAY,
+            \Illuminate\Console\Scheduling\Schedule::FRIDAY,
+        ])
         ->dailyAt($reminderTime)
         ->timezone('America/Bogota')
-        ->name('appointments-reminders-24h')
+        ->name('appointments-reminders-weekdays')
+        ->withoutOverlapping();
+
+    // 2. Sábados: Procesa citas del siguiente día hábil (Lunes o Martes si el lunes es festivo por Ley Emiliani)
+    Schedule::command('appointments:send-reminders --target=next-business-day')
+        ->saturdays()
+        ->dailyAt($reminderTime)
+        ->timezone('America/Bogota')
+        ->name('appointments-reminders-saturdays')
         ->withoutOverlapping();
 }
+
 

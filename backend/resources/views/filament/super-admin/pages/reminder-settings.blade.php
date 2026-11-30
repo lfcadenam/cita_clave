@@ -2,6 +2,7 @@
     @php
         $pendingCount = $this->pendingTomorrowCount;
         $totalCount = $this->totalTomorrowCount;
+        $nextBizInfo = $this->nextBusinessDayInfo;
         $recentReminders = $this->recentReminders;
     @endphp
 
@@ -98,16 +99,34 @@
                             @endif
                         </div>
                         <p class="text-xs text-slate-500 mt-0.5">
-                            Hora actual programada: <strong class="text-teal-700 font-semibold">{{ $reminderTime }} (Hora Colombia)</strong> &bull; Zona horaria: {{ $timezone }}
+                            Hora programada: <strong class="text-teal-700 font-semibold">{{ $reminderTime }} (Hora Colombia)</strong> &bull; Zona horaria: {{ $timezone }}
                         </p>
+                        <div class="flex flex-wrap items-center gap-2 mt-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span>🗓️ Lunes a Viernes:</span> Procesa citas de mañana
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                <span>🗓️ Sábados:</span> Procesa siguiente día hábil (Lunes o Martes si es festivo)
+                            </span>
+                        </div>
                     </div>
                 </div>
 
-                <div class="flex items-center gap-6 self-start md:self-auto border-t md:border-t-0 pt-3 md:pt-0 border-slate-200">
+                <div class="flex flex-wrap items-center gap-6 self-start md:self-auto border-t md:border-t-0 pt-3 md:pt-0 border-slate-200">
+                    <div class="text-left md:text-right pr-4 border-r border-slate-200">
+                        <span class="text-xs uppercase tracking-wider text-slate-400 font-bold block">Mañana (L-V)</span>
+                        <span class="text-lg font-extrabold text-slate-800">{{ $totalCount }} citas</span>
+                        <span class="text-xs text-amber-600 block font-medium">({{ $pendingCount }} pendientes)</span>
+                    </div>
                     <div class="text-left md:text-right">
-                        <span class="text-xs uppercase tracking-wider text-slate-400 font-bold block">Citas de Mañana</span>
-                        <span class="text-xl font-extrabold text-slate-800">{{ $totalCount }} confirmadas</span>
-                        <span class="text-xs text-amber-600 block font-medium">({{ $pendingCount }} pendientes de aviso)</span>
+                        <span class="text-xs uppercase tracking-wider text-indigo-500 font-bold block">Siguiente Hábil (Sábados)</span>
+                        <span class="text-lg font-extrabold text-indigo-900">{{ $nextBizInfo['total_count'] }} citas</span>
+                        <span class="text-xs text-indigo-600 block font-medium">
+                            {{ $nextBizInfo['day_name'] }}
+                            @if($nextBizInfo['is_monday_holiday'])
+                                <span class="text-purple-600 font-bold">(Lunes festivo: {{ $nextBizInfo['holiday_name'] }})</span>
+                            @endif
+                        </span>
                     </div>
                 </div>
             </div>
@@ -227,16 +246,36 @@
 
                         <!-- Fecha Objetivo -->
                         <div>
-                            <label class="block text-xs uppercase tracking-wider font-bold text-slate-600 mb-1.5">
-                                Fecha de citas a procesar:
-                            </label>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label class="block text-xs uppercase tracking-wider font-bold text-slate-600">
+                                    Fecha de citas a procesar:
+                                </label>
+                                <div class="flex items-center gap-1.5">
+                                    <button 
+                                        type="button" 
+                                        wire:click="setDatePreset('tomorrow')"
+                                        class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                                    >
+                                        📅 Mañana
+                                    </button>
+                                    <button 
+                                        type="button" 
+                                        wire:click="setDatePreset('next_business_day')"
+                                        class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors"
+                                    >
+                                        🗓️ Siguiente Hábil
+                                    </button>
+                                </div>
+                            </div>
                             <input 
                                 type="date" 
                                 wire:model="testDate"
                                 class="w-full text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"
                                 required
                             >
-                            <span class="text-xs text-slate-400 mt-1 block">Por defecto está seleccionada la fecha de mañana.</span>
+                            <span class="text-xs text-slate-400 mt-1 block">
+                                Lunes a Viernes evalúa mañana. Sábados evalúa el siguiente día hábil (Lunes o Martes si hay festivo).
+                            </span>
                         </div>
 
                         <!-- Checkbox Forzar Reenvío -->
@@ -311,18 +350,22 @@
                                 <th class="py-3 px-3">Salón & Servicio</th>
                                 <th class="py-3 px-3">Fecha de Cita</th>
                                 <th class="py-3 px-3">Notificado En</th>
+                                <th class="py-3 px-3 text-center">Canal WhatsApp</th>
                                 <th class="py-3 px-3 text-right">Confirmación</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             @foreach($recentReminders as $apt)
+                                @php
+                                    $waStatus = $apt->effective_reminder_whats_app_status;
+                                @endphp
                                 <tr class="hover:bg-slate-50/80 transition-colors">
                                     <td class="py-3 px-3 font-bold text-slate-800">
                                         #{{ $apt->appointment_number }}
                                     </td>
                                     <td class="py-3 px-3">
                                         <div class="font-semibold text-slate-700">{{ $apt->client_name }}</div>
-                                        <div class="text-slate-400 text-[11px]">{{ $apt->client_phone ?: 'Sin teléfono' }}</div>
+                                        <div class="text-slate-400 text-[11px] font-mono">{{ $apt->client_phone ?: 'Sin teléfono' }}</div>
                                     </td>
                                     <td class="py-3 px-3">
                                         <div class="font-medium text-slate-700">{{ $apt->service?->name ?? 'Servicio' }}</div>
@@ -333,6 +376,33 @@
                                     </td>
                                     <td class="py-3 px-3 text-slate-500">
                                         {{ \Carbon\Carbon::parse($apt->reminder_24h_sent_at)->locale('es')->isoFormat('D MMM, HH:mm') }}
+                                    </td>
+                                    <td class="py-3 px-3 text-center whitespace-nowrap">
+                                        @if($waStatus === 'confirmed')
+                                            <span class="nuvex-badge-pill" style="background: #dcfce7; color: #166534;">
+                                                <span style="width: 6px; height: 6px; border-radius: 50%; background: #22c55e;"></span>
+                                                ✓ Entregado & Confirmado
+                                            </span>
+                                        @elseif($waStatus === 'sent')
+                                            <span class="nuvex-badge-pill" style="background: #ccfbf1; color: #0f766e;">
+                                                <span style="width: 6px; height: 6px; border-radius: 50%; background: #0d9488;"></span>
+                                                ✅ Despachado con Éxito
+                                            </span>
+                                        @elseif($waStatus === 'failed')
+                                            <span class="nuvex-badge-pill" style="background: #fee2e2; color: #991b1b;" title="{{ $apt->reminder_whatsapp_error }}">
+                                                <span style="width: 6px; height: 6px; border-radius: 50%; background: #ef4444;"></span>
+                                                ❌ Falló Entrega
+                                            </span>
+                                        @elseif($waStatus === 'missing_phone')
+                                            <span class="nuvex-badge-pill" style="background: #fef3c7; color: #92400e;">
+                                                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b;"></span>
+                                                ⚠️ Sin Teléfono
+                                            </span>
+                                        @else
+                                            <span class="nuvex-badge-pill" style="background: #f1f5f9; color: #475569;">
+                                                ⏳ No Procesado
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="py-3 px-3 text-right">
                                         @if($apt->attendance_confirmed_at)

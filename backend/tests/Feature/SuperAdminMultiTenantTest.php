@@ -273,4 +273,94 @@ class SuperAdminMultiTenantTest extends TestCase
             'id' => $userToDelete->id,
         ]);
     }
+
+    public function test_super_admin_can_view_and_update_full_tenant_via_api(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        // Test showTenant
+        $response = $this->getJson("/api/v1/super-admin/tenants/{$this->tenantPaola->id}");
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', $this->tenantPaola->name)
+            ->assertJsonStructure(['data' => ['appointments_count', 'users_count']]);
+
+        // Test updateTenant with full suite of fields
+        $payload = [
+            'name' => 'Paola Aguilera Premium Studio',
+            'short_name' => 'Paola Studio',
+            'business_type' => 'SPA & ESTÉTICA AVANZADA',
+            'primary_color' => '#10B981',
+            'whatsapp_number' => '3103248385',
+            'phone' => '6017654321',
+            'city' => 'Medellín',
+            'address' => 'El Poblado Cra 43A # 1-50',
+            'schedule_summary' => 'Lun - Sáb 9:00 AM - 7:00 PM',
+            'specialties' => 'Cejas y Pestañas VIP',
+            'nequi_phone' => '3103248385',
+            'nequi_account_holder' => 'Paola Andrea Aguilera',
+            'nequi_account_type' => 'Personal',
+            'bold_api_key' => 'test_bold_key_123',
+            'bold_secret_key' => 'test_bold_secret_456',
+            'whatsapp_driver' => 'meta',
+            'meta_phone_number_id' => '109988776655443',
+            'meta_waba_id' => '209988776655443',
+            'meta_verify_token' => 'nuvex_verify_custom',
+            'meta_access_token' => 'EAAG_test_access_token_super_admin',
+            'plan_name' => 'SaaS Enterprise Nuvex',
+            'subscription_status' => 'active',
+            'max_appointments_per_month' => 1000,
+            'is_active' => true,
+        ];
+
+        $updateResponse = $this->putJson("/api/v1/super-admin/tenants/{$this->tenantPaola->id}", $payload);
+        $updateResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', 'Paola Aguilera Premium Studio')
+            ->assertJsonPath('data.nequi_phone', '3103248385')
+            ->assertJsonPath('data.meta_phone_number_id', '109988776655443')
+            ->assertJsonPath('data.plan_name', 'SaaS Enterprise Nuvex')
+            ->assertJsonPath('data.max_appointments_per_month', 1000);
+
+        $this->tenantPaola->refresh();
+        $this->assertEquals('Paola Aguilera Premium Studio', $this->tenantPaola->name);
+        $this->assertEquals('3103248385', $this->tenantPaola->nequi_phone);
+        $this->assertEquals('meta', $this->tenantPaola->whatsapp_driver);
+        $this->assertEquals('SaaS Enterprise Nuvex', $this->tenantPaola->plan_name);
+        $this->assertEquals(1000, $this->tenantPaola->max_appointments_per_month);
+    }
+
+    public function test_super_admin_can_access_email_templates_api_endpoints(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+        \Illuminate\Support\Facades\Mail::fake();
+
+        // 1. Get templates catalog and SMTP status
+        $catalogResponse = $this->getJson('/api/v1/super-admin/email-templates');
+        $catalogResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonStructure([
+                'data' => [
+                    'templates',
+                    'smtp',
+                    'recent_appointments',
+                ]
+            ]);
+
+        // 2. Preview rendered HTML
+        $previewResponse = $this->getJson('/api/v1/super-admin/email-templates/reminder-24h/preview');
+        $previewResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.key', 'reminder-24h')
+            ->assertJsonStructure(['data' => ['html', 'subject', 'appointment_id']]);
+
+        // 3. Send test email
+        $sendResponse = $this->postJson('/api/v1/super-admin/email-templates/reminder-24h/send-test', [
+            'email' => 'test_admin@nuvex-tecnologia.com',
+        ]);
+        $sendResponse->assertOk()
+            ->assertJsonPath('success', true);
+
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\AppointmentReminder24hClientMail::class);
+    }
 }
