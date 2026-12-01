@@ -489,7 +489,9 @@ class WhatsAppNotificationService
     public function sendAttendanceConfirmedNotification(Appointment $appointment): bool
     {
         $appointment->loadMissing(['tenant', 'service', 'customer']);
-        $salonName = $appointment->tenant?->name ?: 'La Belle Nails Bogotá';
+        $salonName = $appointment->tenant?->name ?: 'La Belle Nails Bogotá • Paola Aguilera';
+        $salonCity = $appointment->tenant?->city ?: 'Bogotá';
+        $salonLocation = "{$salonName} ({$salonCity})";
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
@@ -498,16 +500,18 @@ class WhatsAppNotificationService
 
         $sentClient = false;
         if (!blank($appointment->client_phone)) {
-            $clientMsg = "✅ *¡Asistencia Confirmada!* Hola {$clientName},\n\n"
-                . "Hemos registrado tu confirmación de asistencia para tu cita de *{$serviceName}*:\n\n"
+            $clientMsg = "✅ *¡Asistencia Confirmada!*\n\n"
+                . "🫧Hola {$clientName}, 🤍\n\n"
+                . "✨Hemos registrado con éxito la confirmación de tu asistencia para tu cita:\n\n"
                 . "💅 *Servicio:* {$serviceName}\n"
                 . "📅 *Fecha:* {$dateFormatted}\n"
                 . "⏰ *Hora:* {$startTime}\n"
-                . "📍 *Lugar:* {$salonName}\n\n"
-                . "📄 *Tu comprobante digital:*\n{$voucherUrl}\n\n"
-                . "_¡Te esperamos puntualmente!_";
+                . "📍 *Lugar:* {$salonLocation}\n\n"
+                . "🎟️ *Puedes consultar tu comprobante digital aquí:*\n"
+                . "{$voucherUrl}\n\n"
+                . "🤍 Gracias por confirmar y ayudarnos a cuidar nuestra agenda.\n"
+                . "🫶🏻¡Te esperamos puntualmente!🫶🏻";
 
-            $apptNum = (string) ($appointment->appointment_number ?? $appointment->id);
             $sentClient = $this->dispatchAppointmentNotification(
                 appointment: $appointment,
                 phone: $appointment->client_phone,
@@ -515,9 +519,10 @@ class WhatsAppNotificationService
                 templateKey: 'attendance_confirmed',
                 templateParams: [
                     $clientName,
-                    $apptNum,
                     $serviceName,
-                    "{$dateFormatted} a las {$startTime}",
+                    $dateFormatted,
+                    $startTime,
+                    $salonLocation,
                     $voucherUrl,
                 ]
             );
@@ -599,44 +604,47 @@ class WhatsAppNotificationService
                     Log::warning("[WhatsApp Meta] Plantilla '{$templateName}' no entregada ({$tplErrMsg}). Intentando plantilla preaprobada de respaldo con link...");
                 }
 
-                // Estrategia 2: Fallback oficial a la plantilla pre-aprobada en Meta para producción (confirmacion_cita / reserva_confirmada)
-                $appointment->loadMissing(['service', 'customer']);
-                $apptNum = (string) ($appointment->appointment_number ?? $appointment->id);
-                $clientName = $appointment->getNotificationClientName();
-                $serviceName = $appointment->service?->name ?? 'Servicio';
-                $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM') . ' a las ' . substr((string) $appointment->start_time, 0, 5);
-                $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
+                // Estrategia 2: Fallback oficial a confirmacion_cita / reserva_confirmada SOLO para eventos de confirmación de reserva.
+                // Evita que eventos como attendance_confirmed, reminder_24h o appointment_cancelled envíen por error "¡Reserva Confirmada!".
+                if (in_array($templateKey, ['booking_created', 'booking_confirmed', 'deposit_approved'], true)) {
+                    $appointment->loadMissing(['service', 'customer']);
+                    $apptNum = (string) ($appointment->appointment_number ?? $appointment->id);
+                    $clientName = $appointment->getNotificationClientName();
+                    $serviceName = $appointment->service?->name ?? 'Servicio';
+                    $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM') . ' a las ' . substr((string) $appointment->start_time, 0, 5);
+                    $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
 
-                $fallbackParams = [
-                    $clientName,
-                    $apptNum,
-                    $serviceName,
-                    $dateFormatted,
-                    $voucherUrl,
-                ];
+                    $fallbackParams = [
+                        $clientName,
+                        $apptNum,
+                        $serviceName,
+                        $dateFormatted,
+                        $voucherUrl,
+                    ];
 
-                $fallbackDynamic = $this->resolveDynamicTemplateParameters(
-                    appointment: $appointment,
-                    templateKey: 'confirmacion_cita',
-                    fallbackParams: $fallbackParams
-                );
+                    $fallbackDynamic = $this->resolveDynamicTemplateParameters(
+                        appointment: $appointment,
+                        templateKey: 'confirmacion_cita',
+                        fallbackParams: $fallbackParams
+                    );
 
-                $fallbackCandidateNames = ['confirmacion_cita', 'reserva_confirmada'];
-                $fallbackLangs = array_values(array_unique([$metaCreds['language'], 'es_CO', 'es', 'es_ES']));
+                    $fallbackCandidateNames = ['confirmacion_cita', 'reserva_confirmada'];
+                    $fallbackLangs = array_values(array_unique([$metaCreds['language'], 'es_CO', 'es', 'es_ES']));
 
-                foreach ($fallbackCandidateNames as $fbName) {
-                    foreach ($fallbackLangs as $fallbackLang) {
-                        $fallbackRes = $this->sendTemplateViaMetaWithDetails(
-                            phone: $sanitizedPhone,
-                            templateName: $fbName,
-                            bodyParameters: $fallbackDynamic,
-                            languageCode: $fallbackLang,
-                            tenant: $appointment->tenant,
-                            buttonParameters: []
-                        );
+                    foreach ($fallbackCandidateNames as $fbName) {
+                        foreach ($fallbackLangs as $fallbackLang) {
+                            $fallbackRes = $this->sendTemplateViaMetaWithDetails(
+                                phone: $sanitizedPhone,
+                                templateName: $fbName,
+                                bodyParameters: $fallbackDynamic,
+                                languageCode: $fallbackLang,
+                                tenant: $appointment->tenant,
+                                buttonParameters: []
+                            );
 
-                        if ($fallbackRes['success']) {
-                            return true;
+                            if ($fallbackRes['success']) {
+                                return true;
+                            }
                         }
                     }
                 }
@@ -1457,9 +1465,12 @@ class WhatsAppNotificationService
             ['key' => 'apodo', 'label' => 'Apodo de Clienta (o Nombre Corto)', 'sample' => 'Cami', 'token' => '{{apodo}}'],
             ['key' => 'cliente', 'label' => 'Nombre / Apodo de Clienta', 'sample' => 'Cami', 'token' => '{{cliente}}'],
             ['key' => 'salon', 'label' => 'Nombre del Salón / Negocio', 'sample' => 'La Belle Nails', 'token' => '{{salon}}'],
+            ['key' => 'lugar', 'label' => 'Lugar Completo (Salón y Ciudad)', 'sample' => 'La Belle Nails Bogotá • Paola Aguilera (Bogotá)', 'token' => '{{lugar}}'],
             ['key' => 'mensaje_promo', 'label' => 'Texto de la Promoción', 'sample' => '20% de descuento en Manicura', 'token' => '{{mensaje_promo}}'],
             ['key' => 'link_portal', 'label' => 'Enlace para Agendar Cita', 'sample' => 'https://labellenailsbog.com', 'token' => '{{link_portal}}'],
             ['key' => 'servicio', 'label' => 'Servicio / Tratamiento', 'sample' => 'Manicura Semipermanente', 'token' => '{{servicio}}'],
+            ['key' => 'fecha', 'label' => 'Fecha de la Cita', 'sample' => 'miércoles 2 de diciembre', 'token' => '{{fecha}}'],
+            ['key' => 'hora', 'label' => 'Hora de la Cita', 'sample' => '10:30', 'token' => '{{hora}}'],
             ['key' => 'fecha_hora', 'label' => 'Fecha y Hora Cita', 'sample' => 'Viernes 28 de Noviembre a las 3:00 PM', 'token' => '{{fecha_hora}}'],
             ['key' => 'abono', 'label' => 'Monto del Abono / Anticipo', 'sample' => '$30.000 COP', 'token' => '{{abono}}'],
             ['key' => 'saldo_restante', 'label' => 'Saldo Restante en Salón', 'sample' => '$25.000 COP', 'token' => '{{saldo_restante}}'],

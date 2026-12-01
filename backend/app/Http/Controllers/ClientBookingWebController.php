@@ -50,12 +50,6 @@ class ClientBookingWebController extends Controller
                 'attendance_confirmed_at' => now(),
             ]);
 
-            try {
-                $this->whatsAppService?->sendAttendanceConfirmedNotification($appointment);
-            } catch (\Throwable $e) {
-                Log::warning("Error enviando WhatsApp de asistencia confirmada #{$appointment->appointment_number}: " . $e->getMessage());
-            }
-
             session()->flash('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
         }
 
@@ -157,12 +151,6 @@ class ClientBookingWebController extends Controller
             $appointment->update([
                 'attendance_confirmed_at' => now(),
             ]);
-
-            try {
-                $this->whatsAppService?->sendAttendanceConfirmedNotification($appointment);
-            } catch (\Throwable $e) {
-                Log::warning("Error enviando WhatsApp de asistencia confirmada #{$appointment->appointment_number}: " . $e->getMessage());
-            }
         }
 
         return redirect()->route('portal.confirmation', $appointment->appointment_number)
@@ -178,19 +166,9 @@ class ClientBookingWebController extends Controller
             ->where('appointment_number', trim($appointmentNumber))
             ->firstOrFail();
 
-        $wasAlreadyConfirmed = (bool) $appointment->attendance_confirmed_at;
-
         $appointment->update([
             'attendance_confirmed_at' => now(),
         ]);
-
-        if (!$wasAlreadyConfirmed) {
-            try {
-                $this->whatsAppService?->sendAttendanceConfirmedNotification($appointment);
-            } catch (\Throwable $e) {
-                Log::warning("Error enviando WhatsApp de asistencia confirmada #{$appointment->appointment_number}: " . $e->getMessage());
-            }
-        }
 
         return redirect()->back()->with('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
     }

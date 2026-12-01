@@ -1162,7 +1162,7 @@
         <a [href]="getLookupWhatsAppUrl(lookupResult())"
            target="_blank"
            class="w-full py-3 px-4 bg-[#25d366] hover:bg-[#20bd5a] text-white font-bold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors shadow-xs block text-center">
-          <span>Notificar por WhatsApp a Paola</span>
+          <span>Confirmar Asistencia por WhatsApp a {{ salonProfile()?.short_name || salonProfile()?.display_name || salonProfile()?.name || 'el salón' }}</span>
         </a>
       </div>
     </div>

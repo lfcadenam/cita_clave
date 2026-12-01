@@ -279,5 +279,115 @@ class WhatsAppNotificationFlowTest extends TestCase
         $this->assertEquals(AppointmentStatus::CANCELLED, $appointment->fresh()->status);
         $this->assertEquals('Motivos personales de la clienta', $appointment->fresh()->cancellation_reason);
     }
+
+    public function test_confirming_attendance_via_link_does_not_dispatch_salon_meta_message_and_renders_formatted_whatsapp_button(): void
+    {
+        config(['whatsapp.driver' => 'log']);
+        $appointment = Appointment::create([
+            'tenant_id' => $this->tenant->id,
+            'service_id' => $this->service->id,
+            'client_name' => 'Laura Rodriguez',
+            'client_phone' => '3159988776',
+            'appointment_date' => '2026-12-02',
+            'start_time' => '10:30:00',
+            'end_time' => '11:30:00',
+            'total_amount' => 70000,
+            'deposit_amount' => 0,
+            'deposit_paid' => 0,
+            'balance_due' => 70000,
+            'payment_method' => PaymentMethod::CASH_AT_LOCATION,
+            'status' => AppointmentStatus::CONFIRMED,
+        ]);
+
+        $this->tenant->update([
+            'short_name' => 'La Belle Nails',
+            'whatsapp_driver' => 'meta',
+            'whatsapp_number' => '3103248385',
+            'meta_phone_number_id' => '123456789012345',
+            'meta_waba_id' => '987654321098765',
+            'meta_access_token' => 'EAAG_TEST_PERMANENT_TOKEN',
+        ]);
+
+        Http::fake();
+
+        // 1. La clienta abre el enlace de confirmación del recordatorio
+        $token = $appointment->generateSecurityToken();
+        $response = $this->get("/reserva/confirmar/{$appointment->appointment_number}?token={$token}");
+        $response->assertRedirect(route('portal.confirmation', $appointment->appointment_number));
+
+        $this->assertNotNull($appointment->fresh()->attendance_confirmed_at);
+
+        // 2. El salón NO debe enviar un WhatsApp automático redundante vía Meta
+        Http::assertNothingSent();
+
+        // 3. El comprobante muestra el botón dinámico con el nombre del salón y el texto formateado
+        $voucherResponse = $this->get(route('portal.confirmation', $appointment->appointment_number));
+        $voucherResponse->assertStatus(200);
+        $voucherResponse->assertSee('Confirmar Asistencia por WhatsApp a La Belle Nails');
+        $voucherResponse->assertSee('https://wa.me/573103248385?text=', false);
+        $voucherResponse->assertSee(rawurlencode('¡Asistencia Confirmada!'), false);
+        $voucherResponse->assertSee(rawurlencode('Hola La Belle Nails,'), false);
+        $voucherResponse->assertSee(rawurlencode('Confirmo mi asistencia a mi cita:'), false);
+        $voucherResponse->assertSee(rawurlencode('¡Nos vemos puntualmente!'), false);
+    }
+
+    public function test_non_booking_template_does_not_fallback_to_confirmacion_cita_when_missing(): void
+    {
+        config(['whatsapp.driver' => 'log']);
+        $appointment = Appointment::create([
+            'tenant_id' => $this->tenant->id,
+            'service_id' => $this->service->id,
+            'client_name' => 'Laura Rodriguez',
+            'client_phone' => '3159988776',
+            'appointment_date' => '2026-12-02',
+            'start_time' => '10:30:00',
+            'end_time' => '11:30:00',
+            'total_amount' => 70000,
+            'deposit_amount' => 0,
+            'deposit_paid' => 0,
+            'balance_due' => 70000,
+            'payment_method' => PaymentMethod::CASH_AT_LOCATION,
+            'status' => AppointmentStatus::CONFIRMED,
+        ]);
+
+        $this->tenant->update([
+            'whatsapp_driver' => 'meta',
+            'whatsapp_number' => '3103248385',
+            'meta_phone_number_id' => '123456789012345',
+            'meta_waba_id' => '987654321098765',
+            'meta_access_token' => 'EAAG_TEST_PERMANENT_TOKEN',
+        ]);
+        $appointment->unsetRelation('tenant');
+
+        config(['whatsapp.driver' => 'meta']);
+
+        Http::fake(function ($request) {
+            $data = $request->data();
+            if (($data['type'] ?? null) === 'template') {
+                return Http::response([
+                    'error' => [
+                        'message' => 'Template name does not exist in the translation',
+                        'code' => 132001,
+                    ],
+                ], 404);
+            }
+
+            return Http::response([
+                'messaging_product' => 'whatsapp',
+                'messages' => [['id' => 'wamid.TEXT_FALLBACK_OK']],
+            ], 200);
+        });
+
+        $service = app(WhatsAppNotificationService::class);
+        $sent = $service->sendAppointmentCancelled($appointment, 'Motivo personal');
+        $this->assertTrue($sent);
+
+        // Nunca debe enviar confirmacion_cita ni reserva_confirmada al fallar una cancelación
+        Http::assertNotSent(function ($request) {
+            $tplName = $request->data()['template']['name'] ?? null;
+            return in_array($tplName, ['confirmacion_cita', 'reserva_confirmada'], true);
+        });
+    }
 }
+
 

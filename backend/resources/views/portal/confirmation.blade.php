@@ -1,6 +1,10 @@
-﻿@extends('portal.layout')
+@extends('portal.layout')
 
-@section('title', 'Confirmación de Cita #' . $appointment->appointment_number . ' | Paola Aguilera')
+@php
+    $salonName = $appointment->tenant?->display_name ?: ($appointment->tenant?->name ?: 'Cita Clave');
+@endphp
+
+@section('title', 'Confirmación de Cita #' . $appointment->appointment_number . ' | ' . $salonName)
 
 @section('content')
 <div class="max-w-xl mx-auto px-4 py-8 sm:py-12">
@@ -17,7 +21,7 @@
                 Cita Confirmada
             </span>
             <h2 class="text-2xl font-bold text-[#2D2327]">¡Tu cita está asegurada!</h2>
-            <p class="text-xs text-slate-500 mt-1">Hemos recibido tu abono y reservado tu espacio en la agenda de Paola.</p>
+            <p class="text-xs text-slate-500 mt-1">Hemos recibido tu abono y reservado tu espacio en la agenda de {{ $salonName }}.</p>
         @elseif($appointment->status === \App\Enums\AppointmentStatus::PENDING_VERIFICATION)
             <div class="w-16 h-16 rounded-full bg-amber-50 text-amber-600 mx-auto flex items-center justify-center mb-3 shadow-inner animate-pulse">
                 <i data-lucide="clock" class="w-8 h-8"></i>
@@ -26,7 +30,7 @@
                 Comprobante Nequi por Validar
             </span>
             <h2 class="text-2xl font-bold text-[#2D2327]">¡Tu comprobante fue recibido!</h2>
-            <p class="text-xs text-slate-500 mt-1">Paola validará tu transferencia en breve y te enviará un WhatsApp de confirmación.</p>
+            <p class="text-xs text-slate-500 mt-1">{{ $salonName }} validará tu transferencia en breve y te enviará un WhatsApp de confirmación.</p>
         @elseif($appointment->status === \App\Enums\AppointmentStatus::CANCELLED)
             <div class="w-16 h-16 rounded-full bg-rose-50 text-rose-600 mx-auto flex items-center justify-center mb-3 shadow-inner">
                 <i data-lucide="x-circle" class="w-8 h-8"></i>
@@ -163,14 +167,28 @@
             <div class="mt-6 space-y-3">
                 @php
                     $ownerPhone = preg_replace('/\D/', '', $appointment->tenant?->whatsapp_number ?: ($appointment->tenant?->phone ?: '3106080402'));
+                    $waOwnerPhone = str_starts_with($ownerPhone, '57') ? $ownerPhone : '57' . $ownerPhone;
                     $serviceLabel = $appointment->service?->name ?? 'Belleza';
-                    $waMsg = urlencode("Hola Paola, confirmo mi asistencia a mi cita #{$appointment->appointment_number} de {$serviceLabel} para el día " . ($appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '') . " a las " . substr($appointment->start_time, 0, 5) . ". Mi nombre es {$appointment->client_name}.");
+                    $dateLabel = $appointment->appointment_date
+                        ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM')
+                        : '';
+                    $timeLabel = substr((string) $appointment->start_time, 0, 5);
+                    $waText = "✅ *¡Asistencia Confirmada!*\n\n"
+                        . "🫧Hola {$salonName}, 🤍\n\n"
+                        . "✨Confirmo mi asistencia a mi cita:\n\n"
+                        . "👤 *Clienta:* {$appointment->client_name}\n"
+                        . "💅 *Servicio:* {$serviceLabel}\n"
+                        . "📅 *Fecha:* {$dateLabel}\n"
+                        . "⏰ *Hora:* {$timeLabel}\n"
+                        . "🔖 *Cita:* #{$appointment->appointment_number}\n\n"
+                        . "🫶🏻¡Nos vemos puntualmente!🫶🏻";
+                    $waMsg = rawurlencode($waText);
                 @endphp
-                <a href="https://wa.me/57{{ $ownerPhone }}?text={{ $waMsg }}"
+                <a href="https://wa.me/{{ $waOwnerPhone }}?text={{ $waMsg }}"
                    target="_blank"
                    class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-[#25d366] text-white hover:bg-[#20bd5a] shadow-md flex items-center justify-center gap-2 transition-colors">
                     <i data-lucide="message-circle" class="w-4 h-4"></i>
-                    <span>Confirmar Asistencia por WhatsApp a Paola</span>
+                    <span>Confirmar Asistencia por WhatsApp a {{ $salonName }}</span>
                 </a>
             </div>
 
@@ -275,14 +293,14 @@
                             Faltan menos de 24 horas para el inicio de tu cita. Por políticas del estudio, la autocancelación web no está disponible en este lapso y solo puede ser gestionada directamente por la administración.
                         </p>
                         @php
-                            $cancelAdminMsg = urlencode("Hola Paola, necesito solicitar la cancelación de mi cita #{$appointment->appointment_number} de {$appointment->service->name} para el día " . ($appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '') . " a las " . substr($appointment->start_time, 0, 5) . ".");
+                            $cancelAdminMsg = rawurlencode("Hola {$salonName}, necesito solicitar la cancelación de mi cita #{$appointment->appointment_number} de {$appointment->service->name} para el día " . ($appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '') . " a las " . substr($appointment->start_time, 0, 5) . ".");
                         @endphp
                         <div class="mt-3">
-                            <a href="https://wa.me/57{{ $ownerPhone }}?text={{ $cancelAdminMsg }}"
+                            <a href="https://wa.me/{{ $waOwnerPhone }}?text={{ $cancelAdminMsg }}"
                                target="_blank"
                                class="inline-flex items-center justify-center w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors gap-1.5">
                                 <i data-lucide="message-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
-                                <span>Solicitar Cancelación a Paola vía WhatsApp</span>
+                                <span>Solicitar Cancelación a {{ $salonName }} vía WhatsApp</span>
                             </a>
                         </div>
                     </div>

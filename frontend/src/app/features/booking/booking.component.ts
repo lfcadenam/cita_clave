@@ -969,8 +969,30 @@ export class BookingComponent implements OnInit {
   getLookupWhatsAppUrl(res: any): string {
     if (!res) return '';
     const phone = this.resolveSalonWhatsAppPhone();
-    const dateVal = res.booking_date || res.date || '';
-    const msg = `Hola, confirmo mi asistencia a mi cita #${res.appointment_number} de ${res.service_name || res.service?.name} para el día ${dateVal} a las ${res.start_time}. Mi nombre es ${res.client_name}.`;
+    const rawDate = res.booking_date || res.date || '';
+    let dateLabel = rawDate;
+    if (rawDate) {
+      const parsed = new Date(`${rawDate}T12:00:00`);
+      if (!isNaN(parsed.getTime())) {
+        dateLabel = new Intl.DateTimeFormat('es-CO', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        }).format(parsed);
+      }
+    }
+    const salonName = this.salonProfile()?.short_name || this.salonProfile()?.display_name || this.salonProfile()?.name || 'nuestro estudio';
+    const serviceLabel = res.service_name || res.service?.name || 'Belleza';
+    const timeLabel = (res.start_time || '').substring(0, 5);
+    const msg = `✅ *¡Asistencia Confirmada!*\n\n`
+      + `🫧Hola ${salonName}, 🤍\n\n`
+      + `✨Confirmo mi asistencia a mi cita:\n\n`
+      + `👤 *Clienta:* ${res.client_name}\n`
+      + `💅 *Servicio:* ${serviceLabel}\n`
+      + `📅 *Fecha:* ${dateLabel}\n`
+      + `⏰ *Hora:* ${timeLabel}\n`
+      + `🔖 *Cita:* #${res.appointment_number}\n\n`
+      + `🫶🏻¡Nos vemos puntualmente!🫶🏻`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   }
 }
