@@ -10,6 +10,9 @@ import {
   SuperTenant, 
   SuperUser,
   ReminderSettingsData,
+  ReminderJobRunItem,
+  ReminderJobRunNotificationItem,
+  PaginationMeta,
   EmailTemplatesCatalogData,
   EmailTemplateItem,
   EmailTemplatePreviewResult,
@@ -66,6 +69,23 @@ export class AdminSuperAdminComponent implements OnInit {
   readonly manualForce = signal<boolean>(false);
   readonly isExecutingManual = signal<boolean>(false);
   readonly manualOutput = signal<string | null>(null);
+
+  // Historial paginado de ejecuciones del job de recordatorios
+  readonly reminderJobRuns = signal<ReminderJobRunItem[]>([]);
+  readonly runsMeta = signal<PaginationMeta | null>(null);
+  readonly runsPage = signal<number>(1);
+  readonly runsPerPage = signal<number>(10);
+  readonly runsSourceFilter = signal<string>('');
+  readonly isLoadingRuns = signal<boolean>(false);
+
+  // Modal de detalle de notificaciones por ejecución (paginado)
+  readonly showRunNotificationsModal = signal<boolean>(false);
+  readonly selectedReminderRun = signal<ReminderJobRunItem | null>(null);
+  readonly runNotifications = signal<ReminderJobRunNotificationItem[]>([]);
+  readonly runNotificationsMeta = signal<PaginationMeta | null>(null);
+  readonly runNotificationsPage = signal<number>(1);
+  readonly runNotificationsPerPage = signal<number>(10);
+  readonly isLoadingRunNotifications = signal<boolean>(false);
 
   readonly showTenantModal = signal<boolean>(false);
   readonly editingTenant = signal<SuperTenant | null>(null);
@@ -485,6 +505,160 @@ export class AdminSuperAdminComponent implements OnInit {
       },
       error: (err) => console.error('Error al cargar configuración de recordatorios:', err)
     });
+
+    this.loadReminderJobRuns(this.runsPage());
+  }
+
+  loadReminderJobRuns(page: number = 1): void {
+    const safePage = Math.max(1, page);
+    this.runsPage.set(safePage);
+    this.isLoadingRuns.set(true);
+
+    this.superAdminService.getReminderJobRuns(safePage, this.runsPerPage(), this.runsSourceFilter()).subscribe({
+      next: (res) => {
+        this.reminderJobRuns.set(res.data || []);
+        this.runsMeta.set(res.meta || null);
+        this.isLoadingRuns.set(false);
+      },
+      error: (err) => {
+        console.error('Error al cargar historial de ejecuciones del job:', err);
+        this.isLoadingRuns.set(false);
+      }
+    });
+  }
+
+  changeRunsPage(page: number): void {
+    const meta = this.runsMeta();
+    if (!meta || page < 1 || page > meta.last_page || page === meta.current_page) {
+      return;
+    }
+    this.loadReminderJobRuns(page);
+  }
+
+  changeRunsPerPage(perPage: number | string): void {
+    const parsed = Number(perPage) || 10;
+    this.runsPerPage.set(parsed);
+    this.loadReminderJobRuns(1);
+  }
+
+  changeRunsSourceFilter(source: string): void {
+    this.runsSourceFilter.set(source);
+    this.loadReminderJobRuns(1);
+  }
+
+  openRunNotificationsModal(run: ReminderJobRunItem): void {
+    this.selectedReminderRun.set(run);
+    this.runNotifications.set([]);
+    this.runNotificationsMeta.set(null);
+    this.runNotificationsPage.set(1);
+    this.showRunNotificationsModal.set(true);
+    this.loadRunNotifications(run.id, 1);
+  }
+
+  closeRunNotificationsModal(): void {
+    this.showRunNotificationsModal.set(false);
+    this.selectedReminderRun.set(null);
+    this.runNotifications.set([]);
+    this.runNotificationsMeta.set(null);
+  }
+
+  loadRunNotifications(runId: number, page: number = 1): void {
+    const safePage = Math.max(1, page);
+    this.runNotificationsPage.set(safePage);
+    this.isLoadingRunNotifications.set(true);
+
+    this.superAdminService.getReminderJobRunNotifications(runId, safePage, this.runNotificationsPerPage()).subscribe({
+      next: (res) => {
+        if (res.run) {
+          this.selectedReminderRun.set(res.run);
+        }
+        this.runNotifications.set(res.data || []);
+        this.runNotificationsMeta.set(res.meta || null);
+        this.isLoadingRunNotifications.set(false);
+      },
+      error: (err) => {
+        console.error('Error al cargar notificaciones de la ejecución:', err);
+        this.isLoadingRunNotifications.set(false);
+        this.nuvexNotify.error('Error al consultar notificaciones', err?.error?.message || 'No fue posible obtener el detalle de la ejecución.');
+      }
+    });
+  }
+
+  changeRunNotificationsPage(page: number): void {
+    const run = this.selectedReminderRun();
+    const meta = this.runNotificationsMeta();
+    if (!run || !meta || page < 1 || page > meta.last_page || page === meta.current_page) {
+      return;
+    }
+    this.loadRunNotifications(run.id, page);
+  }
+
+  changeRunNotificationsPerPage(perPage: number | string): void {
+    const run = this.selectedReminderRun();
+    const parsed = Number(perPage) || 10;
+    this.runNotificationsPerPage.set(parsed);
+    if (run) {
+      this.loadRunNotifications(run.id, 1);
+    }
+  }
+
+  getVisiblePages(meta: PaginationMeta | null): number[] {
+    if (!meta || meta.last_page <= 1) {
+      return meta ? [1] : [];
+    }
+    const maxButtons = 5;
+    let start = Math.max(1, meta.current_page - Math.floor(maxButtons / 2));
+    let end = Math.min(meta.last_page, start + maxButtons - 1);
+    if (end - start + 1 < maxButtons) {
+      start = Math.max(1, end - maxButtons + 1);
+    }
+    const pages: number[] = [];
+    for (let i = start; i <= end; i++) {
+      pages.push(i);
+    }
+    return pages;
+  }
+
+  formatDuration(durationMs: number | null | undefined): string {
+    if (durationMs === null || durationMs === undefined) {
+      return '—';
+    }
+    if (durationMs < 1000) {
+      return `${durationMs} ms`;
+    }
+    const seconds = durationMs / 1000;
+    if (seconds < 60) {
+      return `${seconds.toFixed(1)} s`;
+    }
+    const mins = Math.floor(seconds / 60);
+    const remSec = Math.round(seconds % 60);
+    return `${mins}m ${remSec}s`;
+  }
+
+  getTriggerSourceLabel(source: string): string {
+    switch ((source || '').toLowerCase()) {
+      case 'cron':
+        return 'Automático (Cron)';
+      case 'manual':
+        return 'Disparo Manual';
+      case 'cli':
+        return 'Consola Artisan';
+      default:
+        return source || 'Sistema';
+    }
+  }
+
+  getTargetModeLabel(mode: string): string {
+    switch ((mode || '').toLowerCase()) {
+      case 'tomorrow':
+        return 'Día siguiente (L–V)';
+      case 'next-business-day':
+        return 'Siguiente día hábil (Sáb)';
+      case 'date':
+        return 'Fecha específica';
+      default:
+        return 'Automático';
+    }
   }
 
   setTimePreset(time: string): void {
@@ -551,12 +725,15 @@ export class AdminSuperAdminComponent implements OnInit {
         this.isExecutingManual.set(false);
         this.manualOutput.set(res.output || 'Proceso finalizado correctamente.');
         this.nuvexNotify.success('Recordatorios Ejecutados', res.message || 'Ejecución manual completada con éxito.');
+        this.runsPage.set(1);
         this.loadReminderSettings();
       },
       error: (err) => {
         this.isExecutingManual.set(false);
         this.manualOutput.set('Error: ' + (err?.error?.message || err.message));
         this.nuvexNotify.error('Error al ejecutar', err?.error?.message || 'Ocurrió un error en la ejecución.');
+        this.runsPage.set(1);
+        this.loadReminderJobRuns(1);
       }
     });
   }

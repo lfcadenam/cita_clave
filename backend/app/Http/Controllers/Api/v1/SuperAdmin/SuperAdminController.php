@@ -10,6 +10,8 @@ use App\Mail\AppointmentBookedClientMail;
 use App\Mail\AppointmentPaymentConfirmedClientMail;
 use App\Mail\AppointmentReminder24hClientMail;
 use App\Models\Appointment;
+use App\Models\ReminderJobRun;
+use App\Models\ReminderJobRunLog;
 use App\Models\Service;
 use App\Models\SystemSetting;
 use App\Models\Tenant;
@@ -20,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class SuperAdminController extends Controller
@@ -602,7 +605,12 @@ class SuperAdminController extends Controller
         try {
             $params = [
                 '--date' => $targetDate,
+                '--source' => 'manual',
             ];
+
+            if ($request->user()?->id) {
+                $params['--triggered-by'] = (string) ((int) $request->user()->id);
+            }
 
             if ($force) {
                 $params['--force'] = true;
@@ -622,6 +630,183 @@ class SuperAdminController extends Controller
                 'message' => 'Error al ejecutar recordatorios: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Listar historial paginado de ejecuciones del job de recordatorios.
+     */
+    public function getReminderJobRuns(Request $request): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $perPage = max(1, min(50, (int) $request->query('per_page', 10)));
+        $page = max(1, (int) $request->query('page', 1));
+        $sourceFilter = trim((string) $request->query('source', ''));
+
+        if (!Schema::hasTable('reminder_job_runs')) {
+            return response()->json([
+                'success' => true,
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'last_page' => 1,
+                    'per_page' => $perPage,
+                    'total' => 0,
+                    'from' => null,
+                    'to' => null,
+                ],
+            ]);
+        }
+
+        $query = ReminderJobRun::query()
+            ->with(['triggeredBy:id,name,email'])
+            ->withCount('logs')
+            ->orderByDesc('started_at')
+            ->orderByDesc('id');
+
+        if (in_array($sourceFilter, ['cron', 'manual', 'cli'], true)) {
+            $query->where('trigger_source', $sourceFilter);
+        }
+
+        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+        $items = collect($paginator->items())
+            ->map(fn (ReminderJobRun $run) => $this->formatReminderJobRun($run))
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'data' => $items,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
+        ]);
+    }
+
+    /**
+     * Listar notificaciones paginadas enviadas durante una ejecución específica del job.
+     */
+    public function getReminderJobRunNotifications(Request $request, int $runId): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $runId = (int) $runId;
+        $perPage = max(1, min(50, (int) $request->query('per_page', 10)));
+        $page = max(1, (int) $request->query('page', 1));
+
+        if (!Schema::hasTable('reminder_job_runs') || !Schema::hasTable('reminder_job_run_logs')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Historial de ejecuciones aún no disponible.',
+            ], 404);
+        }
+
+        $run = ReminderJobRun::query()
+            ->with(['triggeredBy:id,name,email'])
+            ->withCount('logs')
+            ->find($runId);
+
+        if (!$run) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ejecución del job no encontrada.',
+            ], 404);
+        }
+
+        $paginator = ReminderJobRunLog::query()
+            ->where('reminder_job_run_id', $run->id)
+            ->with([
+                'appointment' => function ($q) {
+                    $q->withoutGlobalScopes()->select([
+                        'id',
+                        'attendance_confirmed_at',
+                        'reminder_whatsapp_status',
+                        'reminder_whatsapp_error',
+                    ]);
+                },
+            ])
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $tz = config('app.timezone', 'America/Bogota');
+
+        $items = collect($paginator->items())
+            ->map(function (ReminderJobRunLog $log) use ($tz) {
+                $confirmedAt = $log->appointment?->attendance_confirmed_at;
+                $effectiveWhatsappStatus = $confirmedAt ? 'confirmed' : $log->whatsapp_status;
+
+                return [
+                    'id' => $log->id,
+                    'appointment_id' => $log->appointment_id,
+                    'appointment_number' => $log->appointment_number,
+                    'client_name' => $log->client_name,
+                    'client_phone' => $log->client_phone,
+                    'client_email' => $log->client_email,
+                    'service_name' => $log->service_name,
+                    'tenant_name' => $log->tenant_name,
+                    'appointment_date' => $log->appointment_date ? $log->appointment_date->toDateString() : '',
+                    'start_time' => (string) ($log->start_time ?? ''),
+                    'whatsapp_status' => $effectiveWhatsappStatus,
+                    'raw_whatsapp_status' => $log->whatsapp_status,
+                    'whatsapp_error' => $log->whatsapp_error,
+                    'mail_sent' => (bool) $log->mail_sent,
+                    'notified_at' => $log->notified_at ? $log->notified_at->copy()->setTimezone($tz)->toDateTimeString() : null,
+                    'attendance_confirmed_at' => $confirmedAt ? $confirmedAt->copy()->setTimezone($tz)->toDateTimeString() : null,
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'run' => $this->formatReminderJobRun($run),
+            'data' => $items,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
+        ]);
+    }
+
+    /**
+     * Formatear una ejecución del job de recordatorios para la API.
+     */
+    protected function formatReminderJobRun(ReminderJobRun $run): array
+    {
+        $tz = config('app.timezone', 'America/Bogota');
+
+        return [
+            'id' => $run->id,
+            'trigger_source' => $run->trigger_source,
+            'target_mode' => $run->target_mode,
+            'target_date' => $run->target_date ? $run->target_date->toDateString() : null,
+            'criterion' => $run->criterion,
+            'forced' => (bool) $run->forced,
+            'status' => $run->status,
+            'total_found' => (int) $run->total_found,
+            'sent_count' => (int) $run->sent_count,
+            'failed_count' => (int) $run->failed_count,
+            'skipped_count' => (int) $run->skipped_count,
+            'notifications_count' => (int) ($run->logs_count ?? $run->total_found),
+            'output_summary' => $run->output_summary,
+            'error_message' => $run->error_message,
+            'started_at' => $run->started_at ? $run->started_at->copy()->setTimezone($tz)->toDateTimeString() : null,
+            'finished_at' => $run->finished_at ? $run->finished_at->copy()->setTimezone($tz)->toDateTimeString() : null,
+            'duration_ms' => $run->duration_ms !== null ? (int) $run->duration_ms : null,
+            'triggered_by' => $run->triggeredBy ? [
+                'id' => $run->triggeredBy->id,
+                'name' => $run->triggeredBy->name,
+                'email' => $run->triggeredBy->email,
+            ] : null,
+        ];
     }
 
     /**

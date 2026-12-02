@@ -136,6 +136,25 @@ export class SuperAdminService {
   }
 
   /**
+   * Listar historial paginado de ejecuciones del job de recordatorios.
+   */
+  getReminderJobRuns(page = 1, perPage = 10, source = ''): Observable<PaginatedReminderRunsResponse> {
+    let url = `${this.apiUrl}/reminder-runs?page=${encodeURIComponent(page)}&per_page=${encodeURIComponent(perPage)}`;
+    if (source) {
+      url += `&source=${encodeURIComponent(source)}`;
+    }
+    return this.http.get<PaginatedReminderRunsResponse>(url);
+  }
+
+  /**
+   * Listar notificaciones paginadas enviadas en una ejecución específica del job.
+   */
+  getReminderJobRunNotifications(runId: number, page = 1, perPage = 10): Observable<PaginatedRunNotificationsResponse> {
+    const url = `${this.apiUrl}/reminder-runs/${encodeURIComponent(runId)}/notifications?page=${encodeURIComponent(page)}&per_page=${encodeURIComponent(perPage)}`;
+    return this.http.get<PaginatedRunNotificationsResponse>(url);
+  }
+
+  /**
    * Obtener catálogo de plantillas de correo y estado SMTP.
    */
   getEmailTemplates(): Observable<EmailTemplatesCatalogData> {
@@ -166,6 +185,68 @@ export class SuperAdminService {
       appointment_id: appointmentId
     });
   }
+}
+
+export interface PaginationMeta {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+  from: number | null;
+  to: number | null;
+}
+
+export interface ReminderJobRunItem {
+  id: number;
+  trigger_source: 'cron' | 'manual' | 'cli' | string;
+  target_mode: 'tomorrow' | 'next-business-day' | 'date' | 'auto' | string;
+  target_date: string | null;
+  criterion: string | null;
+  forced: boolean;
+  status: 'running' | 'completed' | 'failed' | string;
+  total_found: number;
+  sent_count: number;
+  failed_count: number;
+  skipped_count: number;
+  notifications_count: number;
+  output_summary: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  triggered_by?: { id: number; name: string; email: string } | null;
+}
+
+export interface ReminderJobRunNotificationItem {
+  id: number;
+  appointment_id: number | null;
+  appointment_number: string;
+  client_name: string;
+  client_phone: string | null;
+  client_email: string | null;
+  service_name: string | null;
+  tenant_name: string | null;
+  appointment_date: string;
+  start_time: string;
+  whatsapp_status: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending' | string;
+  raw_whatsapp_status: string;
+  whatsapp_error: string | null;
+  mail_sent: boolean;
+  notified_at: string | null;
+  attendance_confirmed_at: string | null;
+}
+
+export interface PaginatedReminderRunsResponse {
+  success: boolean;
+  data: ReminderJobRunItem[];
+  meta: PaginationMeta;
+}
+
+export interface PaginatedRunNotificationsResponse {
+  success: boolean;
+  run: ReminderJobRunItem;
+  data: ReminderJobRunNotificationItem[];
+  meta: PaginationMeta;
 }
 
 export interface RecentReminderItem {

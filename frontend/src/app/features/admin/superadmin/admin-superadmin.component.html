@@ -913,107 +913,258 @@
 
             </div>
 
-            <!-- Tabla Inferior: Últimos Recordatorios Enviados -->
+            <!-- Tabla Inferior: Historial de Ejecuciones del Job (Paginado) -->
             <div class="bg-white rounded-[28px] border border-slate-200/80 shadow-xs p-6 flex flex-col gap-4">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
-                  <h3 class="text-base font-bold text-slate-900">Historial de Recordatorios Despachados</h3>
-                  <p class="text-xs text-slate-500">Últimas clientas que recibieron el aviso automático de confirmación por WhatsApp</p>
+                  <h3 class="text-base font-bold text-slate-900">Historial de Ejecuciones del Job</h3>
+                  <p class="text-xs text-slate-500">Registro auditable de cada corrida automática (Cron) y disparo manual del programador de recordatorios</p>
                 </div>
-                <button 
-                  type="button" 
-                  (click)="loadReminderSettings()" 
-                  class="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer flex items-center gap-1.5"
-                >
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                  </svg>
-                  Actualizar
-                </button>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <!-- Filtro por origen -->
+                  <div class="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      (click)="changeRunsSourceFilter('')"
+                      [ngClass]="runsSourceFilter() === '' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-700'"
+                      class="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                    >
+                      Todas
+                    </button>
+                    <button
+                      type="button"
+                      (click)="changeRunsSourceFilter('cron')"
+                      [ngClass]="runsSourceFilter() === 'cron' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-700'"
+                      class="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                    >
+                      Cron
+                    </button>
+                    <button
+                      type="button"
+                      (click)="changeRunsSourceFilter('manual')"
+                      [ngClass]="runsSourceFilter() === 'manual' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-700'"
+                      class="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                    >
+                      Manual
+                    </button>
+                  </div>
+
+                  <!-- Tamaño de página -->
+                  <select
+                    [ngModel]="runsPerPage()"
+                    (ngModelChange)="changeRunsPerPage($event)"
+                    aria-label="Filas por página"
+                    class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    <option [ngValue]="5">5 / pág</option>
+                    <option [ngValue]="10">10 / pág</option>
+                    <option [ngValue]="20">20 / pág</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    (click)="loadReminderJobRuns(runsPage())"
+                    [disabled]="isLoadingRuns()"
+                    class="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                  >
+                    <svg class="w-3.5 h-3.5" [class.animate-spin]="isLoadingRuns()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Actualizar
+                  </button>
+                </div>
               </div>
 
-              @if (!reminderSettings()?.recent_reminders?.length) {
-                <div class="py-10 text-center text-slate-400 text-xs">
-                  No hay registros de recordatorios despachados recientemente en el sistema.
+              @if (isLoadingRuns() && !reminderJobRuns().length) {
+                <div class="py-12 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs">
+                  <svg class="animate-spin h-5 w-5 text-indigo-500" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                  </svg>
+                  <span>Cargando historial de ejecuciones...</span>
+                </div>
+              } @else if (!reminderJobRuns().length) {
+                <div class="py-12 text-center text-slate-400 text-xs">
+                  Aún no existen ejecuciones registradas del job de recordatorios para el filtro seleccionado.
                 </div>
               } @else {
                 <div class="overflow-x-auto border border-slate-200 rounded-2xl">
                   <table class="w-full text-left text-xs">
                     <thead class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200">
                       <tr>
-                        <th class="p-3.5">Cita</th>
-                        <th class="p-3.5">Clienta & Teléfono</th>
-                        <th class="p-3.5">Salón & Servicio</th>
-                        <th class="p-3.5">Fecha Cita</th>
-                        <th class="p-3.5">Notificado En</th>
-                        <th class="p-3.5 text-center">Canal WhatsApp</th>
-                        <th class="p-3.5 text-right">Confirmación</th>
+                        <th class="p-3.5">Ejecución</th>
+                        <th class="p-3.5">Origen</th>
+                        <th class="p-3.5">Fecha Objetivo & Criterio</th>
+                        <th class="p-3.5 text-center">Resumen</th>
+                        <th class="p-3.5 text-center">Estado & Duración</th>
+                        <th class="p-3.5 text-right">Notificaciones</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                      @for (apt of reminderSettings()!.recent_reminders; track apt.id) {
+                      @for (run of reminderJobRuns(); track run.id) {
                         <tr class="hover:bg-slate-50/80 transition-colors">
-                          <td class="p-3.5 font-bold text-slate-900">
-                            #{{ apt.appointment_number }}
+                          <td class="p-3.5 whitespace-nowrap">
+                            <div class="font-bold text-slate-900 font-mono">#{{ run.id }}</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">{{ run.started_at || '—' }}</div>
+                            @if (run.triggered_by) {
+                              <div class="text-[10.5px] text-slate-400 mt-0.5">Por {{ run.triggered_by.name }}</div>
+                            }
                           </td>
-                          <td class="p-3.5">
-                            <div class="font-bold text-slate-800">{{ apt.client_name }}</div>
-                            <div class="text-[11px] text-slate-400 font-mono">{{ apt.client_phone || 'Sin WhatsApp' }}</div>
+
+                          <td class="p-3.5 whitespace-nowrap">
+                            <div class="flex flex-col items-start gap-1">
+                              @if (run.trigger_source === 'cron') {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                  {{ getTriggerSourceLabel(run.trigger_source) }}
+                                </span>
+                              } @else if (run.trigger_source === 'manual') {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                                  {{ getTriggerSourceLabel(run.trigger_source) }}
+                                </span>
+                              } @else {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                                  {{ getTriggerSourceLabel(run.trigger_source) }}
+                                </span>
+                              }
+
+                              @if (run.forced) {
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                  Reenvío forzado
+                                </span>
+                              }
+                            </div>
                           </td>
-                          <td class="p-3.5">
-                            <div class="font-medium text-slate-700">{{ apt.service?.name || 'Servicio' }}</div>
-                            <div class="text-[11px] text-purple-600 font-semibold">{{ apt.tenant?.name || 'Salón' }}</div>
+
+                          <td class="p-3.5 max-w-xs">
+                            <div class="flex items-center gap-2">
+                              <span class="font-bold text-slate-800 font-mono">{{ run.target_date || '—' }}</span>
+                              <span class="text-[10.5px] font-semibold text-slate-500 px-2 py-0.5 rounded-md bg-slate-100">
+                                {{ getTargetModeLabel(run.target_mode) }}
+                              </span>
+                            </div>
+                            @if (run.criterion) {
+                              <div class="text-[11px] text-slate-500 mt-1 line-clamp-1" [title]="run.criterion">
+                                {{ run.criterion }}
+                              </div>
+                            }
                           </td>
-                          <td class="p-3.5 font-medium text-slate-700">
-                            {{ apt.appointment_date }} {{ apt.start_time.substring(0, 5) }}
-                          </td>
-                          <td class="p-3.5 text-slate-500">
-                            {{ apt.reminder_24h_sent_at }}
-                          </td>
+
                           <td class="p-3.5 text-center whitespace-nowrap">
-                            @if (apt.reminder_whatsapp_status === 'confirmed') {
-                              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                ✓ Entregado & Confirmado
+                            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200/80 font-mono text-[11px]">
+                              <span class="text-slate-600" title="Citas evaluadas">
+                                <strong class="text-slate-900">{{ run.total_found }}</strong> eval
                               </span>
-                            } @else if (apt.reminder_whatsapp_status === 'sent') {
-                              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                                <span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>
-                                ✅ Despachado con Éxito
+                              <span class="text-slate-300">/</span>
+                              <span class="text-emerald-700" title="Notificaciones enviadas">
+                                <strong>{{ run.sent_count }}</strong> env
                               </span>
-                            } @else if (apt.reminder_whatsapp_status === 'failed') {
-                              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200" [title]="apt.reminder_whatsapp_error || 'Error en entrega de WhatsApp'">
-                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                ❌ Falló Entrega
-                              </span>
-                            } @else if (apt.reminder_whatsapp_status === 'missing_phone') {
-                              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                ⚠️ Sin Teléfono
-                              </span>
-                            } @else {
-                              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-50 text-slate-600 border border-slate-200">
-                                <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                                ⏳ No Procesado
-                              </span>
-                            }
+                              @if (run.failed_count > 0) {
+                                <span class="text-slate-300">/</span>
+                                <span class="text-rose-600" title="Envíos fallidos">
+                                  <strong>{{ run.failed_count }}</strong> fall
+                                </span>
+                              }
+                            </div>
                           </td>
+
+                          <td class="p-3.5 text-center whitespace-nowrap">
+                            <div class="flex flex-col items-center gap-1">
+                              @if (run.status === 'completed') {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                  Completada
+                                </span>
+                              } @else if (run.status === 'running') {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
+                                  En curso
+                                </span>
+                              } @else {
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200" [title]="run.error_message || 'Error en ejecución'">
+                                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                  Fallida
+                                </span>
+                              }
+                              <span class="text-[10.5px] font-mono text-slate-400">
+                                {{ formatDuration(run.duration_ms) }}
+                              </span>
+                            </div>
+                          </td>
+
                           <td class="p-3.5 text-right whitespace-nowrap">
-                            @if (apt.attendance_confirmed_at) {
-                              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                ✓ Confirmada por Clienta
+                            <button
+                              type="button"
+                              (click)="openRunNotificationsModal(run)"
+                              class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer border"
+                              [ngClass]="run.notifications_count > 0
+                                ? 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900 shadow-2xs'
+                                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'"
+                            >
+                              <span>Ver notificaciones</span>
+                              <span
+                                class="px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono"
+                                [ngClass]="run.notifications_count > 0 ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'"
+                              >
+                                {{ run.notifications_count }}
                               </span>
-                            } @else {
-                              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                ⏳ Pendiente
-                              </span>
-                            }
+                            </button>
                           </td>
                         </tr>
                       }
                     </tbody>
                   </table>
                 </div>
+
+                <!-- Controles de Paginación del Historial de Ejecuciones -->
+                @if (runsMeta(); as meta) {
+                  <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-slate-500">
+                    <div>
+                      @if (meta.total > 0) {
+                        Mostrando <span class="font-semibold text-slate-800">{{ meta.from }}</span>–<span class="font-semibold text-slate-800">{{ meta.to }}</span> de <span class="font-semibold text-slate-800">{{ meta.total }}</span> ejecuciones
+                      } @else {
+                        0 ejecuciones registradas
+                      }
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        (click)="changeRunsPage(meta.current_page - 1)"
+                        [disabled]="meta.current_page <= 1 || isLoadingRuns()"
+                        class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        Anterior
+                      </button>
+
+                      @for (p of getVisiblePages(meta); track p) {
+                        <button
+                          type="button"
+                          (click)="changeRunsPage(p)"
+                          [disabled]="isLoadingRuns()"
+                          [ngClass]="p === meta.current_page
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                          class="min-w-[32px] h-8 px-2 rounded-xl border font-semibold cursor-pointer transition-colors"
+                        >
+                          {{ p }}
+                        </button>
+                      }
+
+                      <button
+                        type="button"
+                        (click)="changeRunsPage(meta.current_page + 1)"
+                        [disabled]="meta.current_page >= meta.last_page || isLoadingRuns()"
+                        class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        Siguiente
+                      </button>
+                    </div>
+                  </div>
+                }
               }
             </div>
 
@@ -1758,6 +1909,292 @@
           <button (click)="saveSuperUser()" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md cursor-pointer transition-colors">
             {{ editingUser() ? 'Guardar Cambios' : 'Crear Usuario' }}
           </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Modal: Detalle de Ejecución y Notificaciones Enviadas (Paginado) -->
+  @if (showRunNotificationsModal() && selectedReminderRun(); as run) {
+    <div
+      class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+      (click)="closeRunNotificationsModal()"
+    >
+      <div
+        class="bg-white rounded-[32px] border border-slate-200/90 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+        (click)="$event.stopPropagation()"
+      >
+        <!-- Header del Modal -->
+        <div class="px-6 sm:px-8 py-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-white">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                Ejecución <span class="font-mono text-indigo-700">#{{ run.id }}</span>
+              </h3>
+
+              @if (run.trigger_source === 'cron') {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  {{ getTriggerSourceLabel(run.trigger_source) }}
+                </span>
+              } @else {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                  {{ getTriggerSourceLabel(run.trigger_source) }}
+                </span>
+              }
+
+              @if (run.status === 'completed') {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Completada
+                </span>
+              } @else if (run.status === 'running') {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                  En curso
+                </span>
+              } @else {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                  Fallida
+                </span>
+              }
+
+              @if (run.forced) {
+                <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                  Reenvío forzado
+                </span>
+              }
+            </div>
+
+            <p class="text-xs text-slate-500">
+              Ejecutada el <span class="font-semibold text-slate-700">{{ run.started_at || '—' }}</span>
+              · Fecha objetivo: <span class="font-mono font-semibold text-slate-700">{{ run.target_date || '—' }}</span>
+              @if (run.triggered_by) {
+                · Disparada por <span class="font-semibold text-slate-700">{{ run.triggered_by.name }}</span>
+              }
+            </p>
+            @if (run.criterion) {
+              <p class="text-[11px] text-slate-400">{{ run.criterion }}</p>
+            }
+          </div>
+
+          <button
+            type="button"
+            (click)="closeRunNotificationsModal()"
+            aria-label="Cerrar modal"
+            class="w-9 h-9 rounded-2xl border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Franja de KPIs de la Ejecución -->
+        <div class="px-6 sm:px-8 py-4 bg-slate-50/70 border-b border-slate-100 flex flex-col gap-3">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200/80 px-4 py-3">
+              <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Citas evaluadas</div>
+              <div class="text-xl font-extrabold text-slate-900 font-mono mt-0.5">{{ run.total_found }}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-emerald-200/70 px-4 py-3">
+              <div class="text-[10.5px] font-bold uppercase tracking-wider text-emerald-600">Enviadas</div>
+              <div class="text-xl font-extrabold text-emerald-700 font-mono mt-0.5">{{ run.sent_count }}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-rose-200/70 px-4 py-3">
+              <div class="text-[10.5px] font-bold uppercase tracking-wider text-rose-500">Fallidas</div>
+              <div class="text-xl font-extrabold text-rose-600 font-mono mt-0.5">{{ run.failed_count }}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200/80 px-4 py-3">
+              <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Duración</div>
+              <div class="text-xl font-extrabold text-slate-800 font-mono mt-0.5">{{ formatDuration(run.duration_ms) }}</div>
+            </div>
+          </div>
+
+          @if (run.error_message) {
+            <div class="px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              <span class="font-bold">Error registrado:</span> {{ run.error_message }}
+            </div>
+          } @else if (run.output_summary) {
+            <div class="px-4 py-2 rounded-2xl bg-white border border-slate-200/80 text-xs text-slate-600">
+              {{ run.output_summary }}
+            </div>
+          }
+        </div>
+
+        <!-- Cuerpo Scrollable: Tabla de Notificaciones de esta Ejecución -->
+        <div class="flex-1 overflow-y-auto px-6 sm:px-8 py-5">
+          @if (isLoadingRunNotifications()) {
+            <div class="py-14 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs">
+              <svg class="animate-spin h-5 w-5 text-indigo-600" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+              </svg>
+              <span>Cargando notificaciones de la ejecución #{{ run.id }}...</span>
+            </div>
+          } @else if (!runNotifications().length) {
+            <div class="py-14 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
+              <p class="text-sm font-semibold text-slate-700">No se enviaron notificaciones en esta ejecución</p>
+              <p class="text-xs text-slate-500 mt-1">
+                El job se ejecutó correctamente para la fecha objetivo <span class="font-mono font-semibold">{{ run.target_date || '—' }}</span>, pero no encontró citas confirmadas pendientes de aviso.
+              </p>
+            </div>
+          } @else {
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th class="p-3.5">Cita</th>
+                    <th class="p-3.5">Clienta & Teléfono</th>
+                    <th class="p-3.5">Salón & Servicio</th>
+                    <th class="p-3.5">Fecha Cita</th>
+                    <th class="p-3.5">Notificado En</th>
+                    <th class="p-3.5 text-center">Canal WhatsApp</th>
+                    <th class="p-3.5 text-right">Confirmación</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  @for (notif of runNotifications(); track notif.id) {
+                    <tr class="hover:bg-slate-50/80 transition-colors">
+                      <td class="p-3.5 font-bold text-slate-900 font-mono whitespace-nowrap">
+                        #{{ notif.appointment_number }}
+                      </td>
+                      <td class="p-3.5">
+                        <div class="font-semibold text-slate-800">{{ notif.client_name }}</div>
+                        <div class="text-[11px] text-slate-400 font-mono">{{ notif.client_phone || 'Sin WhatsApp' }}</div>
+                      </td>
+                      <td class="p-3.5">
+                        <div class="font-medium text-slate-700">{{ notif.service_name || 'Servicio' }}</div>
+                        <div class="text-[11px] text-indigo-600 font-semibold">{{ notif.tenant_name || 'Salón' }}</div>
+                      </td>
+                      <td class="p-3.5 font-medium text-slate-700 whitespace-nowrap font-mono">
+                        {{ notif.appointment_date }} {{ notif.start_time ? notif.start_time.substring(0, 5) : '' }}
+                      </td>
+                      <td class="p-3.5 text-slate-500 whitespace-nowrap">
+                        {{ notif.notified_at || '—' }}
+                      </td>
+                      <td class="p-3.5 text-center whitespace-nowrap">
+                        @if (notif.whatsapp_status === 'confirmed') {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            Entregado y confirmado
+                          </span>
+                        } @else if (notif.whatsapp_status === 'sent') {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>
+                            Enviado
+                          </span>
+                        } @else if (notif.whatsapp_status === 'failed') {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200" [title]="notif.whatsapp_error || 'Error en entrega de WhatsApp'">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                            Falló entrega
+                          </span>
+                        } @else if (notif.whatsapp_status === 'missing_phone') {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            Sin teléfono
+                          </span>
+                        } @else {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                            Pendiente
+                          </span>
+                        }
+                      </td>
+                      <td class="p-3.5 text-right whitespace-nowrap">
+                        @if (notif.attendance_confirmed_at) {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" [title]="'Confirmada el ' + notif.attendance_confirmed_at">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            Confirmada
+                          </span>
+                        } @else {
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            Pendiente
+                          </span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <!-- Footer Fijo del Modal con Paginación de Notificaciones -->
+        <div class="px-6 sm:px-8 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            @if (runNotificationsMeta(); as nMeta) {
+              <span>
+                @if (nMeta.total > 0) {
+                  Mostrando <strong class="text-slate-800">{{ nMeta.from }}</strong>–<strong class="text-slate-800">{{ nMeta.to }}</strong> de <strong class="text-slate-800">{{ nMeta.total }}</strong> notificaciones
+                } @else {
+                  0 notificaciones
+                }
+              </span>
+
+              @if (nMeta.total > 5) {
+                <select
+                  [ngModel]="runNotificationsPerPage()"
+                  (ngModelChange)="changeRunNotificationsPerPage($event)"
+                  aria-label="Notificaciones por página"
+                  class="px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                >
+                  <option [ngValue]="5">5 / pág</option>
+                  <option [ngValue]="10">10 / pág</option>
+                  <option [ngValue]="20">20 / pág</option>
+                </select>
+              }
+            }
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            @if (runNotificationsMeta(); as nMeta) {
+              @if (nMeta.last_page > 1) {
+                <div class="flex items-center gap-1.5 mr-2">
+                  <button
+                    type="button"
+                    (click)="changeRunNotificationsPage(nMeta.current_page - 1)"
+                    [disabled]="nMeta.current_page <= 1 || isLoadingRunNotifications()"
+                    class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    Anterior
+                  </button>
+
+                  @for (p of getVisiblePages(nMeta); track p) {
+                    <button
+                      type="button"
+                      (click)="changeRunNotificationsPage(p)"
+                      [disabled]="isLoadingRunNotifications()"
+                      [ngClass]="p === nMeta.current_page
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'"
+                      class="min-w-[30px] h-8 px-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      {{ p }}
+                    </button>
+                  }
+
+                  <button
+                    type="button"
+                    (click)="changeRunNotificationsPage(nMeta.current_page + 1)"
+                    [disabled]="nMeta.current_page >= nMeta.last_page || isLoadingRunNotifications()"
+                    class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    Siguiente
+                  </button>
+                </div>
+              }
+            }
+
+            <button
+              type="button"
+              (click)="closeRunNotificationsModal()"
+              class="px-4 py-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
       </div>
     </div>
