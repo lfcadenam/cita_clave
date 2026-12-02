@@ -123,8 +123,8 @@ class ColombianHolidayService
         $addEmiliani(11, 11, 'Independencia de Cartagena');
 
         // 3. Festivos móviles calculados con base en el Domingo de Pascua (5 festivos)
-        $easterDays = easter_days($year);
-        $easter = Carbon::createFromDate($year, 3, 21)->addDays($easterDays);
+        // Algoritmo gregoriano puro (Meeus/Jones/Butcher): 0 dependencias de la extensión ext-calendar en Docker Alpine
+        $easter = $this->calculateEasterSunday($year);
 
         // Jueves Santo (Pascua - 3 días)
         $add($easter->copy()->subDays(3)->toDateString(), 'Jueves Santo');
@@ -145,6 +145,30 @@ class ColombianHolidayService
         $this->holidaysCache[$year] = $holidays;
 
         return $holidays;
+    }
+
+    /**
+     * Calcula la fecha exacta del Domingo de Pascua usando el algoritmo gregoriano
+     * de Meeus/Jones/Butcher sin depender de la extensión PHP ext-calendar.
+     */
+    protected function calculateEasterSunday(int $year): Carbon
+    {
+        $a = $year % 19;
+        $b = intdiv($year, 100);
+        $c = $year % 100;
+        $d = intdiv($b, 4);
+        $e = $b % 4;
+        $f = intdiv($b + 8, 25);
+        $g = intdiv($b - $f + 1, 3);
+        $h = (19 * $a + $b - $d - $g + 15) % 30;
+        $i = intdiv($c, 4);
+        $k = $c % 4;
+        $l = (32 + 2 * $e + 2 * $i - $h - $k) % 7;
+        $m = intdiv($a + 11 * $h + 22 * $l, 451);
+        $month = intdiv($h + $l - 7 * $m + 114, 31);
+        $day = (($h + $l - 7 * $m + 114) % 31) + 1;
+
+        return Carbon::createFromDate($year, $month, $day);
     }
 
     /**
