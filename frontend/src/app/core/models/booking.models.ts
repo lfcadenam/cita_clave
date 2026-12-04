@@ -62,6 +62,7 @@ export interface AppointmentResponse {
     start_time: string;
     end_time: string;
     status: string;
+    status_label?: string;
     payment_status: string;
     payment_method: string;
     total_price: number;

@@ -304,7 +304,7 @@ class AppointmentBookingController extends Controller
             $appointment->skipObserverClientWhatsApp = true;
             $appointment->save();
 
-            // Disparar notificación automática por WhatsApp a la clienta (plantilla oficial confirmacion_cita)
+            // Disparar notificación por WhatsApp a la clienta con la plantilla según el estado.
             try {
                 $this->whatsAppService->sendBookingConfirmation($appointment);
             } catch (\Throwable $e) {
@@ -448,9 +448,7 @@ class AppointmentBookingController extends Controller
             ], 403);
         }
 
-        $appointment->update([
-            'attendance_confirmed_at' => now(),
-        ]);
+        $appointment->confirmAttendance();
 
         return response()->json([
             'success' => true,
@@ -458,6 +456,8 @@ class AppointmentBookingController extends Controller
             'data' => [
                 'appointment_number' => $appointment->appointment_number,
                 'attendance_confirmed_at' => $appointment->attendance_confirmed_at->toIso8601String(),
+                'status' => $appointment->status->value,
+                'status_label' => $appointment->status->label(),
             ],
         ]);
     }

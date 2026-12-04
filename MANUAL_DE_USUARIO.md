@@ -227,20 +227,26 @@ En el menú lateral, selecciona **"Calendario de Citas"**:
    - **Vista por Día:** Ideal para seguir el flujo de trabajo en dispositivos móviles mientras atiendes en la cabina o mesa.
    - **Vista por Semana:** Permite planificar los insumos y la carga de trabajo semanal.
    - **Vista por Mes:** Para proyectar descansos y evaluar la demanda general.
-2. **Código de Colores por Estado:**
-   - 🟢 **Verde (Confirmada):** Abono verificado o cita confirmada. El cliente tiene el espacio asegurado.
-   - 🟡 **Amarillo / Ámbar (Pendiente):** Cita apartada con comprobante pendiente de revisión por el administrador.
-   - 🔵 **Azul (Completada):** Servicio prestado exitosamente al cliente.
-   - 🔴 **Rojo / Gris (Cancelada):** Turno cancelado (el espacio queda libre en el motor web).
-3. **Interacción:** Haz clic sobre cualquier bloque de cita para ver el detalle completo del cliente, saldo a cobrar y notas especiales.
+2. **Leyenda informativa de colores:** Los colores identifican el estado de cada cita; las etiquetas de la leyenda no son filtros:
+   - 🔷 **Índigo:** Pendiente de confirmación de asistencia por WhatsApp.
+   - 🔵 **Azul cielo:** Pendiente de abono.
+   - 🟡 **Ámbar:** Comprobante por verificar.
+   - 🟢 **Verde:** Cita confirmada.
+   - 🩵 **Cian:** En atención.
+   - 🟣 **Morado:** Servicio completado.
+   - 🔴 **Rojo:** Cita cancelada.
+   - ⚫ **Gris:** Inasistencia.
+   - **WhatsApp ✓:** La clienta ya confirmó su asistencia desde el enlace enviado por WhatsApp.
+3. **Interacción:** Haz clic sobre cualquier bloque para ver el detalle del cliente, saldo y notas.
 
 ---
 
 ### 2.4 Gestión y Flujo Operativo de Citas
 En el menú lateral, haz clic en **"Citas"**:
 
-1. **Listado de Citas:** Muestra todas las reservas con filtros por estado (*Pendiente*, *Confirmada*, *Cancelada*, *Completada*), rango de fechas y buscador por cliente.
-2. **Atención de la Cita y Cobro de Saldo:**
+1. **Estado inicial de citas creadas por administración:** Las nuevas citas se guardan como **Pendiente de Confirmación**. Cuando la clienta confirma su asistencia desde el enlace del mensaje de WhatsApp, el sistema cambia automáticamente su estado a **Cita Confirmada**. El mensaje usa la plantilla `cita_pendiente_confirmacion`, que debe estar aprobada en Meta WhatsApp. Para pagos aún no realizados o comprobantes por validar, usa los estados **Pendiente de Abono** o **Comprobante por Verificar**, según corresponda.
+2. **Listado de Citas:** Muestra todas las reservas con filtros por los ocho estados, buscador por cliente y una marca **WhatsApp ✓** cuando la clienta confirmó asistencia.
+3. **Atención de la Cita y Cobro de Saldo:**
    - Cuando la clienta llega al salón y finaliza su tratamiento:
      - Ingresa al registro de la cita.
      - Marca el estado como **"Completada"**.

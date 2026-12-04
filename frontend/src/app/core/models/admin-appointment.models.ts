@@ -1,6 +1,7 @@
 import { LoyaltyBadge } from './admin-customer.models';
 
 export type AppointmentStatus =
+  | 'PENDING_CONFIRMATION'
   | 'PENDING_DEPOSIT'
   | 'PENDING_VERIFICATION'
   | 'CONFIRMED'
@@ -50,6 +51,7 @@ export interface AdminAppointment {
   status: AppointmentStatus;
   status_label: string;
   status_color: string;
+  attendance_confirmed_at?: string | null;
   payment_method: PaymentMethod;
   payment_method_label: string;
   financials: AdminAppointmentFinancials;

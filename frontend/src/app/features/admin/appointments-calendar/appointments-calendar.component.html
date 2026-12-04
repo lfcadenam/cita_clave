@@ -1225,6 +1225,23 @@
 
           </div>
 
+          <div class="flex flex-wrap items-center gap-2" role="list" aria-label="Leyenda de estados de las citas">
+            @for (presentation of appointmentStatusPresentations; track presentation.status) {
+              <span
+                role="listitem"
+                [ngClass]="presentation.badgeClass"
+                class="px-2.5 py-1 rounded-full text-[10px] font-bold"
+              >
+                <span class="inline-block w-2 h-2 rounded-full {{ presentation.dotClass }}"></span>
+                {{ presentation.label }}
+              </span>
+            }
+            <span role="listitem" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold">
+              <span aria-hidden="true" class="font-black">✓</span>
+              Asistencia confirmada por WhatsApp
+            </span>
+          </div>
+
             <!-- ================= VISTA SEMANA (Grilla Horaria 6:00 AM - 11:00 PM) ================= -->
             @if (viewMode() === 'week') {
               <div class="gcal-wrapper overflow-x-auto border border-slate-200 rounded-2xl bg-white">
@@ -1368,19 +1385,34 @@
                           >
                             @if (item.isMicro) {
                               <div class="flex items-center justify-between text-[9px] font-bold leading-none truncate w-full">
-                                <span class="truncate">{{ item.appointment.client.name }}</span>
+                                <span class="truncate">
+                                  {{ item.appointment.client.name }}
+                                  @if (item.appointment.attendance_confirmed_at) {
+                                    <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
+                                  }
+                                </span>
                                 <span class="text-[8.5px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
                               </div>
                             } @else if (item.isCompact) {
                               <div class="flex items-center justify-between text-[10px] font-bold leading-tight truncate">
-                                <span class="truncate">{{ item.appointment.client.name }}</span>
+                                <span class="truncate">
+                                  {{ item.appointment.client.name }}
+                                  @if (item.appointment.attendance_confirmed_at) {
+                                    <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
+                                  }
+                                </span>
                                 <span class="text-[9px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
                               </div>
                               <span class="text-[9px] opacity-75 truncate block leading-tight">{{ item.appointment.service.name }}</span>
                             } @else {
                               <div>
                                 <div class="flex items-center justify-between text-[11px] font-bold leading-tight truncate">
-                                  <span class="truncate">{{ item.appointment.client.name }}</span>
+                                  <span class="truncate">
+                                    {{ item.appointment.client.name }}
+                                    @if (item.appointment.attendance_confirmed_at) {
+                                      <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
+                                    }
+                                  </span>
                                   <span class="text-[10px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
                                 </div>
                                 <span class="text-[10px] opacity-75 truncate block mt-0.5 leading-tight">{{ item.appointment.service.name }}</span>
@@ -1431,8 +1463,11 @@
 
                       <div class="flex flex-col gap-1 mt-1 overflow-hidden">
                         @for (apt of cell.appointments.slice(0, 2); track apt.id) {
-                          <div class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate bg-emerald-50 text-emerald-700">
+                          <div [ngClass]="getStatusBadgeClass(apt.status)" class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate">
                             {{ apt.start_time }} {{ apt.client.name }}
+                            @if (apt.attendance_confirmed_at) {
+                              <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
+                            }
                           </div>
                         }
                         @for (block of getBlockedSlotsForDate(cell.dateStr).slice(0, 1); track block.id) {
@@ -1494,7 +1529,7 @@
                             (click)="onAppointmentCardClicked(apt, $event)"
                             class="p-3 rounded-2xl bg-white border border-slate-200/90 hover:border-emerald-500 shadow-2xs hover:shadow-xs cursor-grab active:cursor-grabbing flex items-center justify-between gap-4 min-w-[280px] transition-all"
                             [ngClass]="[
-                              apt.status === 'CONFIRMED' ? 'border-l-4 border-l-emerald-500' : (apt.status === 'PENDING_VERIFICATION' ? 'border-l-4 border-l-amber-500' : (apt.status === 'COMPLETED' ? 'border-l-4 border-l-purple-500' : 'border-l-4 border-l-slate-400')),
+                              getCalendarStatusClass(apt.status),
                               draggedAppointment()?.id === apt.id ? 'opacity-40 scale-[0.98] ring-2 ring-[#00C975]' : ''
                             ]"
                             title="Arrastra con el cursor para mover a otra hora"
@@ -1502,12 +1537,13 @@
                             <div>
                               <div class="flex items-center gap-2">
                                 <span class="font-bold text-xs text-slate-900">{{ apt.client.name }}</span>
-                                @if (apt.status === 'CONFIRMED') {
-                                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Confirmada</span>
-                                } @else if (apt.status === 'PENDING_VERIFICATION') {
-                                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700">Validar Nequi</span>
-                                } @else if (apt.status === 'COMPLETED') {
-                                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700">Completada</span>
+                                <span [ngClass]="getStatusBadgeClass(apt.status)" class="text-[9px] font-bold px-1.5 py-0.5 rounded-md">
+                                  {{ getStatusLabel(apt.status) }}
+                                </span>
+                                @if (apt.attendance_confirmed_at) {
+                                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200" title="Asistencia confirmada por WhatsApp">
+                                    WhatsApp ✓
+                                  </span>
                                 }
                               </div>
                               <span class="text-[11px] text-slate-500 block mt-0.5">{{ apt.service.name }} • {{ apt.start_time }} - {{ apt.end_time }}</span>
@@ -1594,12 +1630,32 @@
               class="px-4 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 w-full sm:w-80 text-slate-900"
             />
 
-            <div class="flex items-center gap-1.5 overflow-x-auto">
-              <button (click)="setTableStatusFilter('all')" [ngClass]="tableCitasStatusFilter() === 'all' ? 'bg-[#00C975] text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Todas</button>
-              <button (click)="setTableStatusFilter('CONFIRMED')" [ngClass]="tableCitasStatusFilter() === 'CONFIRMED' ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Confirmadas</button>
-              <button (click)="setTableStatusFilter('PENDING_VERIFICATION')" [ngClass]="tableCitasStatusFilter() === 'PENDING_VERIFICATION' ? 'bg-amber-500 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Por Validar Nequi</button>
-              <button (click)="setTableStatusFilter('COMPLETED')" [ngClass]="tableCitasStatusFilter() === 'COMPLETED' ? 'bg-purple-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Completadas</button>
-              <button (click)="setTableStatusFilter('CANCELLED')" [ngClass]="tableCitasStatusFilter() === 'CANCELLED' ? 'bg-rose-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Canceladas</button>
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar citas por estado">
+              <button
+                type="button"
+                (click)="setTableStatusFilter('all')"
+                [attr.aria-pressed]="tableCitasStatusFilter() === 'all'"
+                [ngClass]="tableCitasStatusFilter() === 'all' ? 'ring-2 ring-emerald-500 ring-offset-1' : 'opacity-70 hover:opacity-100'"
+                class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold transition-opacity"
+              >
+                Todos
+              </button>
+              @for (presentation of appointmentStatusPresentations; track presentation.status) {
+                <button
+                  type="button"
+                  (click)="setTableStatusFilter(presentation.status)"
+                  [attr.aria-pressed]="tableCitasStatusFilter() === presentation.status"
+                  [ngClass]="[presentation.badgeClass, tableCitasStatusFilter() === presentation.status ? 'ring-2 ring-slate-500 ring-offset-1' : 'opacity-70 hover:opacity-100']"
+                  class="px-2.5 py-1 rounded-full text-[10px] font-bold transition-opacity"
+                >
+                  <span class="inline-block w-2 h-2 rounded-full {{ presentation.dotClass }}"></span>
+                  {{ presentation.label }}
+                </button>
+              }
+              <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold whitespace-nowrap">
+                <span aria-hidden="true" class="font-black">✓</span>
+                Confirmación WhatsApp
+              </span>
             </div>
           </div>
 
@@ -1653,6 +1709,12 @@
                       <span [ngClass]="getStatusBadgeClass(apt.status)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
+                      @if (apt.attendance_confirmed_at) {
+                        <span class="mt-1 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[9px] font-bold inline-flex items-center gap-1" title="Asistencia confirmada el {{ apt.attendance_confirmed_at }}">
+                          <span aria-hidden="true">✓</span>
+                          Asistencia WhatsApp
+                        </span>
+                      }
                     </td>
                     <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
                       @if (apt.status === 'PENDING_VERIFICATION') {
@@ -2697,6 +2759,13 @@
                         <div class="flex items-center justify-between flex-wrap gap-2 pt-1">
                           <div class="flex items-center flex-wrap gap-1.5">
                             <span class="text-[11px] text-slate-500 font-semibold">Rápidas:</span>
+                            <button
+                              type="button"
+                              (click)="selectWhatsAppTemplate('cita_pendiente_confirmacion', 'es_CO')"
+                              class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-100/80 hover:bg-indigo-200 text-indigo-800 border border-indigo-200 transition-all cursor-pointer"
+                            >
+                              cita_pendiente_confirmacion
+                            </button>
                             <button 
                               type="button" 
                               (click)="selectWhatsAppTemplate('reserva_confirmada', 'es_CO')"
@@ -3125,7 +3194,14 @@
                   <div class="flex items-center justify-between gap-3">
                     
                     <!-- Icono Temático por tipo de plantilla -->
-                    @if (template.key === 'confirmacion_cita') {
+                    @if (template.key === 'cita_pendiente_confirmacion') {
+                      <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 12v4m0 0l-2-2m2 2l2-2" />
+                        </svg>
+                      </div>
+                    } @else if (template.key === 'confirmacion_cita') {
                       <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
                         <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -4651,6 +4727,7 @@
                     (ngModelChange)="newApptStatus.set($event)"
                     class="w-full px-3.5 py-2.5 rounded-xl text-xs bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#00C975]"
                   >
+                    <option value="PENDING_CONFIRMATION">Pendiente de Confirmación</option>
                     <option value="CONFIRMED">Cita Confirmada</option>
                     <option value="PENDING_VERIFICATION">Comprobante por Verificar</option>
                     <option value="PENDING_DEPOSIT">Pendiente de Abono</option>
@@ -5029,6 +5106,7 @@
                 name="editStatus"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#00C975]"
               >
+                <option value="PENDING_CONFIRMATION">Pendiente de Confirmación</option>
                 <option value="CONFIRMED">Confirmada</option>
                 <option value="PENDING_VERIFICATION">Por Validar Nequi</option>
                 <option value="IN_PROGRESS">En Atención</option>

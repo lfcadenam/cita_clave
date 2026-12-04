@@ -45,10 +45,8 @@ class ClientBookingWebController extends Controller
             ->where('appointment_number', trim($appointmentNumber))
             ->firstOrFail();
 
-        if ($request->boolean('confirmar') && !$appointment->attendance_confirmed_at && $appointment->status !== AppointmentStatus::CANCELLED) {
-            $appointment->update([
-                'attendance_confirmed_at' => now(),
-            ]);
+        if ($request->boolean('confirmar') && $appointment->status !== AppointmentStatus::CANCELLED) {
+            $appointment->confirmAttendance();
 
             session()->flash('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
         }
@@ -147,10 +145,8 @@ class ClientBookingWebController extends Controller
             abort(403, 'El enlace de confirmación es inválido o ha expirado.');
         }
 
-        if (!$appointment->attendance_confirmed_at && $appointment->status !== AppointmentStatus::CANCELLED) {
-            $appointment->update([
-                'attendance_confirmed_at' => now(),
-            ]);
+        if ($appointment->status !== AppointmentStatus::CANCELLED) {
+            $appointment->confirmAttendance();
         }
 
         return redirect()->route('portal.confirmation', $appointment->appointment_number)
@@ -166,9 +162,7 @@ class ClientBookingWebController extends Controller
             ->where('appointment_number', trim($appointmentNumber))
             ->firstOrFail();
 
-        $appointment->update([
-            'attendance_confirmed_at' => now(),
-        ]);
+        $appointment->confirmAttendance();
 
         return redirect()->back()->with('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
     }

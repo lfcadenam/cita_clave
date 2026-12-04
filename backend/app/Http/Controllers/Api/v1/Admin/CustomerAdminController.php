@@ -91,6 +91,7 @@ class CustomerAdminController extends Controller
                 'status' => $apt->status instanceof \App\Enums\AppointmentStatus ? $apt->status->value : (string) $apt->status,
                 'status_label' => $apt->status instanceof \App\Enums\AppointmentStatus ? $apt->status->label() : ($apt->status ?? 'Desconocido'),
                 'status_color' => $apt->status instanceof \App\Enums\AppointmentStatus ? $apt->status->color() : 'slate',
+                'attendance_confirmed_at' => $apt->attendance_confirmed_at?->toIso8601String(),
                 'total_amount' => (float) $apt->total_amount,
                 'deposit_paid' => (float) $apt->deposit_paid,
                 'balance_due' => (float) $apt->balance_due,

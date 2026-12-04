@@ -28,14 +28,14 @@ class SalonSpotlightWidget extends Widget
         $nextAppointment = Appointment::where('tenant_id', $tenant?->id)
             ->whereDate('appointment_date', $today)
             ->where('start_time', '>=', Carbon::now()->format('H:i:s'))
-            ->whereIn('status', [\App\Enums\AppointmentStatus::CONFIRMED, \App\Enums\AppointmentStatus::IN_PROGRESS, \App\Enums\AppointmentStatus::PENDING_VERIFICATION])
+            ->whereIn('status', [\App\Enums\AppointmentStatus::PENDING_CONFIRMATION, \App\Enums\AppointmentStatus::CONFIRMED, \App\Enums\AppointmentStatus::IN_PROGRESS, \App\Enums\AppointmentStatus::PENDING_VERIFICATION])
             ->orderBy('start_time')
             ->first();
 
         if (!$nextAppointment) {
             $nextAppointment = Appointment::where('tenant_id', $tenant?->id)
                 ->whereDate('appointment_date', $today)
-                ->whereIn('status', [\App\Enums\AppointmentStatus::CONFIRMED, \App\Enums\AppointmentStatus::IN_PROGRESS, \App\Enums\AppointmentStatus::PENDING_VERIFICATION])
+                ->whereIn('status', [\App\Enums\AppointmentStatus::PENDING_CONFIRMATION, \App\Enums\AppointmentStatus::CONFIRMED, \App\Enums\AppointmentStatus::IN_PROGRESS, \App\Enums\AppointmentStatus::PENDING_VERIFICATION])
                 ->orderBy('start_time')
                 ->first();
         }

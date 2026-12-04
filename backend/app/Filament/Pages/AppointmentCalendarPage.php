@@ -140,7 +140,7 @@ class AppointmentCalendarPage extends Page
                         'balance_due' => max(0, $total - $depositPaid),
                         'start_time' => $startTime ?: '08:00',
                         'end_time' => $endTime ?: '09:00',
-                        'status' => AppointmentStatus::CONFIRMED->value,
+                        'status' => AppointmentStatus::PENDING_CONFIRMATION->value,
                         'payment_method' => PaymentMethod::CASH_AT_LOCATION->value,
                     ];
                 })
@@ -621,7 +621,11 @@ class AppointmentCalendarPage extends Page
             ->get();
 
         $todayConfirmed = $allToday->where('status', AppointmentStatus::CONFIRMED)->count();
-        $todayPending = $allToday->whereIn('status', [AppointmentStatus::PENDING_VERIFICATION, AppointmentStatus::PENDING_DEPOSIT])->count();
+        $todayPending = $allToday->whereIn('status', [
+            AppointmentStatus::PENDING_CONFIRMATION,
+            AppointmentStatus::PENDING_VERIFICATION,
+            AppointmentStatus::PENDING_DEPOSIT,
+        ])->count();
         $todayCancelled = Appointment::whereDate('appointment_date', $todayStr)
             ->where('status', AppointmentStatus::CANCELLED)
             ->count();

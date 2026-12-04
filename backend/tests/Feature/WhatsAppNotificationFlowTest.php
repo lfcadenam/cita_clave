@@ -103,6 +103,54 @@ class WhatsAppNotificationFlowTest extends TestCase
         $this->assertTrue($resCancelled);
     }
 
+    public function test_pending_confirmation_uses_its_own_meta_template_and_confirmation_link(): void
+    {
+        config(['whatsapp.driver' => 'log']);
+        $appointment = Appointment::create([
+            'tenant_id' => $this->tenant->id,
+            'service_id' => $this->service->id,
+            'client_name' => 'Laura Rodriguez',
+            'client_phone' => '3159988776',
+            'appointment_date' => now()->addDays(3)->toDateString(),
+            'start_time' => '10:30:00',
+            'end_time' => '11:30:00',
+            'total_amount' => 70000,
+            'deposit_amount' => 0,
+            'deposit_paid' => 0,
+            'balance_due' => 70000,
+            'payment_method' => PaymentMethod::CASH_AT_LOCATION,
+            'status' => AppointmentStatus::PENDING_CONFIRMATION,
+        ]);
+
+        $this->tenant->update([
+            'whatsapp_driver' => 'meta',
+            'whatsapp_number' => '3103248385',
+            'meta_phone_number_id' => '123456789012345',
+            'meta_waba_id' => '987654321098765',
+            'meta_access_token' => 'EAAG_TEST_PERMANENT_TOKEN',
+        ]);
+        config(['whatsapp.enabled' => true]);
+        Http::fake();
+
+        $service = new WhatsAppNotificationService();
+        $this->assertSame('meta', $service->resolveDriver($appointment->fresh()));
+        $catalog = $service->getOfficialTemplatesCatalog($this->tenant);
+        $this->assertContains(
+            'cita_pendiente_confirmacion',
+            array_column($catalog['templates'], 'key')
+        );
+        $this->assertTrue($service->sendBookingConfirmation($appointment->fresh()));
+        $this->assertGreaterThan(0, Http::recorded()->count());
+
+        Http::assertSent(function (\Illuminate\Http\Client\Request $request): bool {
+            $data = $request->data();
+            $parameters = $data['template']['components'][0]['parameters'] ?? [];
+
+            return ($data['template']['name'] ?? null) === 'cita_pendiente_confirmacion'
+                && str_contains($parameters[5]['text'] ?? '', '/reserva/confirmar/');
+        });
+    }
+
     public function test_url_generator_creates_valid_wa_me_link(): void
     {
         $link = $this->serviceWhatsApp->generateWhatsAppUrl('3106080402', 'Hola Paola');
@@ -296,7 +344,7 @@ class WhatsAppNotificationFlowTest extends TestCase
             'deposit_paid' => 0,
             'balance_due' => 70000,
             'payment_method' => PaymentMethod::CASH_AT_LOCATION,
-            'status' => AppointmentStatus::CONFIRMED,
+            'status' => AppointmentStatus::PENDING_CONFIRMATION,
         ]);
 
         $this->tenant->update([
@@ -316,6 +364,7 @@ class WhatsAppNotificationFlowTest extends TestCase
         $response->assertRedirect(route('portal.confirmation', $appointment->appointment_number));
 
         $this->assertNotNull($appointment->fresh()->attendance_confirmed_at);
+        $this->assertSame(AppointmentStatus::CONFIRMED, $appointment->fresh()->status);
 
         // 2. El salón NO debe enviar un WhatsApp automático redundante vía Meta
         Http::assertNothingSent();

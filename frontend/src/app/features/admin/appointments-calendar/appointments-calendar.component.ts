@@ -22,6 +22,12 @@ import {
   AdminSlot, 
   AdminSlotsResponse 
 } from '../../../core/models/admin-appointment.models';
+import {
+  APPOINTMENT_STATUS_PRESENTATIONS,
+  getAppointmentStatusBadgeClass,
+  getAppointmentStatusCalendarClass,
+  getAppointmentStatusLabel
+} from '../../../core/models/appointment-status-presentation';
 import { AdminCustomer, CustomerAppointmentHistoryItem } from '../../../core/models/admin-customer.models';
 import { WorkingSchedule, BlockedSlot } from '../../../core/models/admin-schedule.models';
 import { WaitlistItem } from '../../../core/models/admin-waitlist.models';
@@ -224,8 +230,8 @@ export class AppointmentsCalendarComponent implements OnInit {
   appointments = signal<AdminAppointment[]>([]);
   servicesList = signal<AdminServiceItem[]>([]);
 
-  // Filtros de la Paleta Lateral (Calendario)
-  filterStatus = signal<string>('all');
+  // Leyenda de estados del calendario
+  readonly appointmentStatusPresentations = APPOINTMENT_STATUS_PRESENTATIONS;
   selectedServiceFilter = signal<number | null>(null);
   searchQuery = signal<string>('');
 
@@ -415,7 +421,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   endTime = signal<string>('09:50');
 
   // Columna Derecha: Estado y Liquidación de Pagos
-  newApptStatus = signal<AppointmentStatus>('CONFIRMED');
+  newApptStatus = signal<AppointmentStatus>('PENDING_CONFIRMATION');
   newApptPaymentMethod = signal<string>('CASH_AT_LOCATION');
   totalAmount = signal<number>(0);
   depositRequired = signal<number>(0);
@@ -817,7 +823,7 @@ export class AppointmentsCalendarComponent implements OnInit {
     const startMonday = this.getMondayOfDate(firstDayOfMonth);
 
     const cells: CalendarMonthCell[] = [];
-    const allApts = this.filteredAppointments().filter(a => a.status !== 'CANCELLED');
+    const allApts = this.filteredAppointments();
 
     // Agrupación O(N) por fecha para evitar 42 escaneos completos del arreglo
     const aptsByDate = new Map<string, AdminAppointment[]>();
@@ -850,7 +856,6 @@ export class AppointmentsCalendarComponent implements OnInit {
   });
 
   filteredAppointments = computed<AdminAppointment[]>(() => {
-    // En el calendario se muestran todas las citas a excepción de las canceladas
     let list = this.appointments().filter(a => a.status !== 'CANCELLED');
     const q = this.searchQuery().toLowerCase().trim();
 
@@ -912,7 +917,11 @@ export class AppointmentsCalendarComponent implements OnInit {
     if (todayApts.length > 0) {
       return todayApts[0];
     }
-    const upcoming = all.filter(a => a.status === 'CONFIRMED' || a.status === 'PENDING_VERIFICATION');
+    const upcoming = all.filter(a =>
+      a.status === 'CONFIRMED' ||
+      a.status === 'PENDING_CONFIRMATION' ||
+      a.status === 'PENDING_VERIFICATION'
+    );
     return upcoming.length > 0 ? upcoming[0] : (all.length > 0 ? all[0] : null);
   });
 
@@ -1190,7 +1199,6 @@ export class AppointmentsCalendarComponent implements OnInit {
     this.appointmentService.getAppointments({
       start_date: startDate,
       end_date: endDate,
-      exclude_cancelled: true,
       all: true
     }).subscribe({
       next: (res) => {
@@ -3036,6 +3044,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   openNewAppointmentModal(prefillDate?: string, prefillTime?: string): void {
     this.conflictError.set(null);
     this.isSavingAppointment.set(false);
+    this.newApptStatus.set('PENDING_CONFIRMATION');
 
     let targetDate = prefillDate || this.selectedDateStr() || this.todayStr;
     if (this.isPastDate(targetDate)) {
@@ -3390,7 +3399,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   readonly dayAppointmentsByHourMap = computed<Map<number, AdminAppointment[]>>(() => {
     const map = new Map<number, AdminAppointment[]>();
     const selectedDate = this.selectedDateStr();
-    const apts = this.filteredAppointments().filter(a => a.date === selectedDate && a.status !== 'CANCELLED');
+    const apts = this.filteredAppointments().filter(a => a.date === selectedDate);
     for (const a of apts) {
       if (!a.start_time) continue;
       const startH = parseInt(a.start_time.split(':')[0], 10);
@@ -3407,20 +3416,19 @@ export class AppointmentsCalendarComponent implements OnInit {
     }
     return this.filteredAppointments().filter(a => {
       if (a.date !== dateStr) return false;
-      if (a.status === 'CANCELLED') return false;
       const startH = parseInt(a.start_time.split(':')[0], 10);
       return startH === hourNum;
     });
   }
 
   getAppointmentsForDate(dateStr: string): AdminAppointment[] {
-    return this.filteredAppointments().filter(a => a.date === dateStr && a.status !== 'CANCELLED');
+    return this.filteredAppointments().filter(a => a.date === dateStr);
   }
 
   // Mapeo reactivo memoizado de citas posicionadas por día para la vista semanal
   readonly positionedWeekAppointmentsMap = computed<Map<string, PositionedAppointment[]>>(() => {
     const map = new Map<string, PositionedAppointment[]>();
-    const allApts = this.filteredAppointments().filter(a => a.status !== 'CANCELLED');
+    const allApts = this.filteredAppointments();
 
     const grouped = new Map<string, AdminAppointment[]>();
     for (const apt of allApts) {
@@ -3542,14 +3550,7 @@ export class AppointmentsCalendarComponent implements OnInit {
         const isMicro = h <= 20;
         const isCompact = h > 20 && h <= 36;
 
-        let statusClass = 'bg-emerald-50/95 border-emerald-300 text-emerald-950 border-l-[3px] border-l-emerald-500 hover:bg-emerald-100/90';
-        if (p.evt.appointment.status === 'PENDING_VERIFICATION') {
-          statusClass = 'bg-amber-50/95 border-amber-300 text-amber-950 border-l-[3px] border-l-amber-500 hover:bg-amber-100/90';
-        } else if (p.evt.appointment.status === 'COMPLETED') {
-          statusClass = 'bg-purple-50/95 border-purple-300 text-purple-950 border-l-[3px] border-l-purple-500 hover:bg-purple-100/90';
-        } else if (p.evt.appointment.status === 'CANCELLED') {
-          statusClass = 'bg-slate-100/95 border-slate-300 text-slate-700 border-l-[3px] border-l-slate-400 hover:bg-slate-200/90';
-        }
+        const statusClass = getAppointmentStatusCalendarClass(p.evt.appointment.status);
 
         result.push({
           appointment: p.evt.appointment,
@@ -3806,36 +3807,14 @@ export class AppointmentsCalendarComponent implements OnInit {
   }
 
   getStatusBadgeClass(status: AppointmentStatus | string): string {
-    switch (status) {
-      case 'CONFIRMED':
-        return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-      case 'PENDING_VERIFICATION':
-        return 'bg-amber-100 text-amber-800 border border-amber-200';
-      case 'COMPLETED':
-        return 'bg-purple-100 text-purple-800 border border-purple-200';
-      case 'CANCELLED':
-        return 'bg-rose-100 text-rose-800 border border-rose-200';
-      default:
-        return 'bg-slate-100 text-slate-700 border border-slate-200';
-    }
+    return getAppointmentStatusBadgeClass(status);
+  }
+
+  getCalendarStatusClass(status: AppointmentStatus | string): string {
+    return getAppointmentStatusCalendarClass(status);
   }
 
   getStatusLabel(status: AppointmentStatus | string): string {
-    switch (status) {
-      case 'CONFIRMED':
-        return 'Confirmada';
-      case 'PENDING_VERIFICATION':
-        return 'Por Validar';
-      case 'COMPLETED':
-        return 'Completada';
-      case 'CANCELLED':
-        return 'Cancelada';
-      case 'IN_PROGRESS':
-        return 'En Curso';
-      case 'PENDING_DEPOSIT':
-        return 'Pendiente Abono';
-      default:
-        return status;
-    }
+    return getAppointmentStatusLabel(status);
   }
 }

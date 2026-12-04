@@ -4,6 +4,7 @@ namespace App\Enums;
 
 enum AppointmentStatus: string
 {
+    case PENDING_CONFIRMATION = 'PENDING_CONFIRMATION';   // Reserva creada, pendiente de confirmación de asistencia por la clienta
     case PENDING_DEPOSIT = 'PENDING_DEPOSIT';             // Esperando pago de abono en pasarela
     case PENDING_VERIFICATION = 'PENDING_VERIFICATION';   // Comprobante Nequi subido, pendiente por validar por Paola
     case CONFIRMED = 'CONFIRMED';                         // Cita confirmada (Abono recibido)
@@ -15,6 +16,7 @@ enum AppointmentStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::PENDING_CONFIRMATION => 'Pendiente de Confirmación',
             self::PENDING_DEPOSIT => 'Pendiente de Abono',
             self::PENDING_VERIFICATION => 'Comprobante por Verificar',
             self::CONFIRMED => 'Cita Confirmada',
@@ -28,6 +30,7 @@ enum AppointmentStatus: string
     public function color(): string
     {
         return match ($this) {
+            self::PENDING_CONFIRMATION => 'info',
             self::PENDING_DEPOSIT => 'gray',
             self::PENDING_VERIFICATION => 'warning',
             self::CONFIRMED => 'success',

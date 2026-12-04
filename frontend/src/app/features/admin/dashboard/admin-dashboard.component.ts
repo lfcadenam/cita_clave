@@ -7,6 +7,10 @@ import { CalendarAdminService, CalendarKPIs } from '../../../core/services/calen
 import { AppointmentAdminService } from '../../../core/services/appointment-admin.service';
 import { ServiceAdminService, AdminServiceItem } from '../../../core/services/service-admin.service';
 import { AdminAppointment } from '../../../core/models/admin-appointment.models';
+import {
+  getAppointmentStatusBadgeClass,
+  getAppointmentStatusLabel
+} from '../../../core/models/appointment-status-presentation';
 import { AdminNavigationService } from '../../../core/services/admin-navigation.service';
 
 export interface WeeklyActivityDay {
@@ -116,7 +120,11 @@ export class AdminDashboardComponent implements OnInit {
     if (todayApts.length > 0) {
       return todayApts[0];
     }
-    const upcoming = all.filter(a => a.status === 'CONFIRMED' || a.status === 'PENDING_VERIFICATION');
+    const upcoming = all.filter(a =>
+      a.status === 'CONFIRMED' ||
+      a.status === 'PENDING_CONFIRMATION' ||
+      a.status === 'PENDING_VERIFICATION'
+    );
     return upcoming.length > 0 ? upcoming[0] : (all.length > 0 ? all[0] : null);
   });
 
@@ -306,23 +314,11 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   getStatusBadgeClass(status: string): string {
-    switch (status) {
-      case 'CONFIRMED': return 'bg-emerald-50 text-emerald-800 border border-emerald-200';
-      case 'PENDING_VERIFICATION': return 'bg-amber-50 text-amber-800 border border-amber-200';
-      case 'COMPLETED': return 'bg-purple-50 text-purple-800 border border-purple-200';
-      case 'CANCELLED': return 'bg-rose-50 text-rose-800 border border-rose-200';
-      default: return 'bg-slate-50 text-slate-700 border border-slate-200';
-    }
+    return getAppointmentStatusBadgeClass(status);
   }
 
   getStatusLabel(status: string): string {
-    switch (status) {
-      case 'CONFIRMED': return 'Confirmada';
-      case 'PENDING_VERIFICATION': return 'Por Validar Nequi';
-      case 'COMPLETED': return 'Completada';
-      case 'CANCELLED': return 'Cancelada';
-      default: return status;
-    }
+    return getAppointmentStatusLabel(status);
   }
 
   openWhatsAppChat(phone: string, clientName: string, date?: string, time?: string, service?: string): void {

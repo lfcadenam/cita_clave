@@ -1048,8 +1048,9 @@
                 <span class="inline-block whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border shadow-2xs"
                       [ngClass]="{
                         'bg-[#FAF2F4] text-[#8E4D5E] border-[#EBD2D8]': apt.status === 'CONFIRMED',
+                        'bg-indigo-50 text-indigo-700 border-indigo-200': apt.status === 'PENDING_CONFIRMATION',
                         'bg-amber-50 text-amber-800 border-amber-200': apt.status === 'PENDING_VERIFICATION',
-                        'bg-stone-100 text-stone-700 border-stone-200': apt.status !== 'CONFIRMED' && apt.status !== 'PENDING_VERIFICATION'
+                        'bg-stone-100 text-stone-700 border-stone-200': apt.status !== 'CONFIRMED' && apt.status !== 'PENDING_CONFIRMATION' && apt.status !== 'PENDING_VERIFICATION'
                       }">
                   {{ apt.status_label || apt.status }}
                 </span>
@@ -1099,8 +1100,9 @@
             <span class="inline-block whitespace-nowrap px-3 py-1 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-wider border shadow-2xs"
                   [ngClass]="{
                     'bg-[#FAF2F4] text-[#8E4D5E] border-[#EBD2D8]': lookupResult().status === 'CONFIRMED',
+                    'bg-indigo-50 text-indigo-700 border-indigo-200': lookupResult().status === 'PENDING_CONFIRMATION',
                     'bg-amber-50 text-amber-800 border-amber-200': lookupResult().status === 'PENDING_VERIFICATION',
-                    'bg-stone-100 text-stone-700 border-stone-200': lookupResult().status !== 'CONFIRMED' && lookupResult().status !== 'PENDING_VERIFICATION'
+                    'bg-stone-100 text-stone-700 border-stone-200': lookupResult().status !== 'CONFIRMED' && lookupResult().status !== 'PENDING_CONFIRMATION' && lookupResult().status !== 'PENDING_VERIFICATION'
                   }">
               {{ lookupResult().status_label || lookupResult().status }}
             </span>
@@ -1144,7 +1146,7 @@
           </p>
         </div>
 
-        <div *ngIf="lookupResult().status === 'CONFIRMED' && !lookupResult().attendance_confirmed_at"
+        <div *ngIf="(lookupResult().status === 'CONFIRMED' || lookupResult().status === 'PENDING_CONFIRMATION') && !lookupResult().attendance_confirmed_at"
              class="p-4 rounded-2xl bg-[#FAF5F6] border border-[#EBD2D8] text-center space-y-2">
           <p class="text-xs text-[#2D2327] font-bold">
             ¿Confirmas tu asistencia para el día de tu cita?

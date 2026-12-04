@@ -55,6 +55,14 @@ class TestWhatsAppNotificationCommand extends Command
             if ($template) {
                 $this->line("Enviando plantilla '{$template}'...");
                 $params = match ($template) {
+                    'cita_pendiente_confirmacion' => [
+                        'Cami',
+                        'Manicura Semipermanente',
+                        now()->addDay()->locale('es')->isoFormat('dddd D [de] MMMM'),
+                        '10:00',
+                        'La Belle Nails Bogotá (Bogotá)',
+                        'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=test-token',
+                    ],
                     'confirmacion_cita', 'reserva_confirmada' => [
                         'Cami',
                         'Manicura Semipermanente',

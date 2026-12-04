@@ -483,7 +483,7 @@ class AppointmentResource extends Resource
                                 Forms\Components\Select::make('status')
                                     ->label('Estado de la Cita')
                                     ->options(collect(AppointmentStatus::cases())->mapWithKeys(fn ($st) => [$st->value => $st->label()]))
-                                    ->default(AppointmentStatus::CONFIRMED->value)
+                                    ->default(AppointmentStatus::PENDING_CONFIRMATION->value)
                                     ->required()
                                     ->columnSpanFull(),
 

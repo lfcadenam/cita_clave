@@ -297,6 +297,7 @@ class SalonAnalyticsDashboardWidget extends Widget
                 $color = match($st) {
                     'CONFIRMED', 'COMPLETED' => '#10B981',
                     'IN_PROGRESS' => '#3B82F6',
+                    'PENDING_CONFIRMATION' => '#6366F1',
                     'PENDING_VERIFICATION', 'PENDING_DEPOSIT' => '#F59E0B',
                     'CANCELLED', 'NO_SHOW' => '#EF4444',
                     default => '#94A3B8',
@@ -304,6 +305,7 @@ class SalonAnalyticsDashboardWidget extends Widget
                 $bg = match($st) {
                     'CONFIRMED', 'COMPLETED' => 'rgba(16, 185, 129, 0.12)',
                     'IN_PROGRESS' => 'rgba(59, 130, 246, 0.12)',
+                    'PENDING_CONFIRMATION' => 'rgba(99, 102, 241, 0.12)',
                     'PENDING_VERIFICATION', 'PENDING_DEPOSIT' => 'rgba(245, 158, 11, 0.12)',
                     'CANCELLED', 'NO_SHOW' => 'rgba(239, 68, 68, 0.12)',
                     default => 'rgba(148, 163, 184, 0.12)',
@@ -324,6 +326,7 @@ class SalonAnalyticsDashboardWidget extends Widget
                         'CONFIRMED' => 'Confirmada',
                         'COMPLETED' => 'Completada',
                         'IN_PROGRESS' => 'En proceso',
+                        'PENDING_CONFIRMATION' => 'Por confirmar',
                         'PENDING_VERIFICATION' => 'Comprobante',
                         'PENDING_DEPOSIT' => 'Pendiente',
                         'CANCELLED' => 'Cancelada',

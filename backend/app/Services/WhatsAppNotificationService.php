@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Tenant;
 use Carbon\Carbon;
@@ -73,7 +74,7 @@ class WhatsAppNotificationService
     }
 
     /**
-     * 1. Notificación de Cita Creada a la clienta (Usa la plantilla oficial preaprobada confirmacion_cita).
+     * 1. Notificación de cita creada a la clienta; selecciona la plantilla según su estado.
      */
     public function sendBookingCreated(Appointment $appointment): bool
     {
@@ -437,7 +438,7 @@ class WhatsAppNotificationService
     }
 
     /**
-     * 7. Confirmación estándar de reserva (Bold u otros pagos instantáneos).
+     * 7. Notificación de reserva a la clienta, pendiente o confirmada según su estado.
      */
     public function sendBookingConfirmation(Appointment $appointment): bool
     {
@@ -455,23 +456,39 @@ class WhatsAppNotificationService
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
         $voucherUrl = url("/reserva/confirmacion/{$appointmentNumber}");
+        $isPendingConfirmation = $appointment->status === AppointmentStatus::PENDING_CONFIRMATION;
 
-        $message = "🌸 *¡Reserva Confirmada!* Hola {$clientName},\n\n"
-            . "Tu cita para *{$serviceName}* ha sido confirmada exitosamente:\n\n"
-            . "💅 *Servicio:* {$serviceName}\n"
-            . "📅 *Fecha:* {$dateFormatted}\n"
-            . "⏰ *Hora:* {$startTime}\n"
-            . "📍 *Lugar:* {$salonLocation}\n\n"
-            . "✅ *Confirma tu asistencia y consulta tu comprobante digital aquí:*\n"
-            . "{$voucherUrl}\n\n"
-            . "_¡Gracias por elegirnos! Recibirás un recordatorio 24h antes de tu cita._";
-
-        return $this->dispatchAppointmentNotification(
-            appointment: $appointment,
-            phone: $clientPhone,
-            message: $message,
-            templateKey: 'booking_confirmed',
-            templateParams: [
+        if ($isPendingConfirmation) {
+            $confirmationUrl = url("/reserva/confirmar/{$appointmentNumber}?token=" . $appointment->generateSecurityToken());
+            $message = "🌸 *Tu espacio está reservado, {$clientName}.*\n\n"
+                . "Confirma tu asistencia para dejar la cita confirmada:\n\n"
+                . "💅 *Servicio:* {$serviceName}\n"
+                . "📅 *Fecha:* {$dateFormatted}\n"
+                . "⏰ *Hora:* {$startTime}\n"
+                . "📍 *Lugar:* {$salonLocation}\n\n"
+                . "✅ *Confirma aquí:*\n{$confirmationUrl}\n\n"
+                . "_Al abrir el enlace registraremos tu confirmación._";
+            $templateKey = 'pending_confirmation';
+            $templateParams = [
+                $clientName,
+                $serviceName,
+                $dateFormatted,
+                $startTime,
+                $salonLocation,
+                $confirmationUrl,
+            ];
+        } else {
+            $message = "🌸 *¡Reserva Confirmada!* Hola {$clientName},\n\n"
+                . "Tu cita para *{$serviceName}* ha sido confirmada exitosamente:\n\n"
+                . "💅 *Servicio:* {$serviceName}\n"
+                . "📅 *Fecha:* {$dateFormatted}\n"
+                . "⏰ *Hora:* {$startTime}\n"
+                . "📍 *Lugar:* {$salonLocation}\n\n"
+                . "✅ *Confirma tu asistencia y consulta tu comprobante digital aquí:*\n"
+                . "{$voucherUrl}\n\n"
+                . "_¡Gracias por elegirnos! Recibirás un recordatorio 24h antes de tu cita._";
+            $templateKey = 'booking_confirmed';
+            $templateParams = [
                 $clientName,
                 $serviceName,
                 $serviceName,
@@ -479,7 +496,15 @@ class WhatsAppNotificationService
                 $startTime,
                 $salonLocation,
                 $voucherUrl,
-            ]
+            ];
+        }
+
+        return $this->dispatchAppointmentNotification(
+            appointment: $appointment,
+            phone: $clientPhone,
+            message: $message,
+            templateKey: $templateKey,
+            templateParams: $templateParams
         );
     }
 
@@ -1274,6 +1299,25 @@ class WhatsAppNotificationService
     public function getDefaultTemplatesDefinitions(): array
     {
         return [
+            'cita_pendiente_confirmacion' => [
+                'key' => 'cita_pendiente_confirmacion',
+                'name' => 'cita_pendiente_confirmacion',
+                'display_name' => 'Cita pendiente de confirmación',
+                'description' => 'Solicitud de cita administrativa que espera la confirmación de asistencia de la clienta.',
+                'category' => 'UTILITY',
+                'language' => 'es_CO',
+                'body' => "Hola {{1}}, tu espacio está reservado provisionalmente.\n\n💅 Servicio: {{2}}\n📅 Fecha: {{3}}\n⏰ Hora: {{4}}\n📍 Lugar: {{5}}\n\nConfirma tu asistencia para dejar tu cita confirmada abriendo este enlace:\n{{6}}\n\n¡Gracias por confirmar!",
+                'samples' => [
+                    'Cami',
+                    'Manicura Semipermanente',
+                    'viernes 28 de noviembre',
+                    '15:00',
+                    'La Belle Nails Bogotá (Bogotá)',
+                    'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=xyz123',
+                ],
+                'variable_keys' => ['apodo', 'servicio', 'fecha', 'hora', 'lugar', 'link_confirmacion'],
+                'trigger' => 'Al crear una cita desde administración con estado pendiente de confirmación.',
+            ],
             'confirmacion_cita' => [
                 'key' => 'confirmacion_cita',
                 'name' => 'confirmacion_cita',
@@ -1519,6 +1563,7 @@ class WhatsAppNotificationService
     {
         $aliasMap = [
             'booking_created' => 'confirmacion_cita',
+            'pending_confirmation' => 'cita_pendiente_confirmacion',
             'admin_new_booking' => 'alerta_nueva_cita_admin',
             'deposit_approved' => 'cita_confirmada_abono',
             'deposit_rejected' => 'novedad_comprobante_cita',

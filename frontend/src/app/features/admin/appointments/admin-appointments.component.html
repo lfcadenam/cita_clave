@@ -20,12 +20,32 @@
               class="px-4 py-2 rounded-xl text-xs bg-slate-50 border border-slate-200 w-full sm:w-80 text-slate-900"
             />
 
-            <div class="flex items-center gap-1.5 overflow-x-auto">
-              <button (click)="setTableStatusFilter('all')" [ngClass]="tableCitasStatusFilter() === 'all' ? 'bg-[#00C975] text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Todas</button>
-              <button (click)="setTableStatusFilter('CONFIRMED')" [ngClass]="tableCitasStatusFilter() === 'CONFIRMED' ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Confirmadas</button>
-              <button (click)="setTableStatusFilter('PENDING_VERIFICATION')" [ngClass]="tableCitasStatusFilter() === 'PENDING_VERIFICATION' ? 'bg-amber-500 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Por Validar Nequi</button>
-              <button (click)="setTableStatusFilter('COMPLETED')" [ngClass]="tableCitasStatusFilter() === 'COMPLETED' ? 'bg-purple-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Completadas</button>
-              <button (click)="setTableStatusFilter('CANCELLED')" [ngClass]="tableCitasStatusFilter() === 'CANCELLED' ? 'bg-rose-600 text-white font-bold' : 'bg-slate-100 text-slate-600'" class="px-3 py-1 rounded-xl text-xs cursor-pointer">Canceladas</button>
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar citas por estado">
+              <button
+                type="button"
+                (click)="setTableStatusFilter('all')"
+                [attr.aria-pressed]="tableCitasStatusFilter() === 'all'"
+                [ngClass]="tableCitasStatusFilter() === 'all' ? 'ring-2 ring-emerald-500 ring-offset-1' : 'opacity-70 hover:opacity-100'"
+                class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold transition-opacity"
+              >
+                Todos
+              </button>
+              @for (presentation of appointmentStatusPresentations; track presentation.status) {
+                <button
+                  type="button"
+                  (click)="setTableStatusFilter(presentation.status)"
+                  [attr.aria-pressed]="tableCitasStatusFilter() === presentation.status"
+                  [ngClass]="[presentation.badgeClass, tableCitasStatusFilter() === presentation.status ? 'ring-2 ring-slate-500 ring-offset-1' : 'opacity-70 hover:opacity-100']"
+                  class="px-2.5 py-1 rounded-full text-[10px] font-bold transition-opacity"
+                >
+                  <span class="inline-block w-2 h-2 rounded-full {{ presentation.dotClass }}"></span>
+                  {{ presentation.label }}
+                </button>
+              }
+              <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold whitespace-nowrap">
+                <span aria-hidden="true" class="font-black">✓</span>
+                Confirmación WhatsApp
+              </span>
             </div>
           </div>
 
@@ -79,6 +99,12 @@
                       <span [ngClass]="getStatusBadgeClass(apt.status)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
+                      @if (apt.attendance_confirmed_at) {
+                        <span class="mt-1 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[9px] font-bold inline-flex items-center gap-1" title="Asistencia confirmada el {{ apt.attendance_confirmed_at }}">
+                          <span aria-hidden="true">✓</span>
+                          Asistencia WhatsApp
+                        </span>
+                      }
                     </td>
                     <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
                       @if (apt.status === 'PENDING_VERIFICATION') {
@@ -375,6 +401,7 @@
                 name="editStatus"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#00C975]"
               >
+                <option value="PENDING_CONFIRMATION">Pendiente de Confirmación</option>
                 <option value="CONFIRMED">Confirmada</option>
                 <option value="PENDING_VERIFICATION">Por Validar Nequi</option>
                 <option value="IN_PROGRESS">En Atención</option>

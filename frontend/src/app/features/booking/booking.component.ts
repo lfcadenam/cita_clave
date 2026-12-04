@@ -946,13 +946,23 @@ export class BookingComponent implements OnInit {
         if (res && res.success) {
           const nowIso = new Date().toISOString();
           this.attendanceConfirmedSuccess.set(res.message || '¡Asistencia confirmada exitosamente! Te esperamos.');
-          this.lookupResult.update(cur => cur ? { ...cur, attendance_confirmed_at: nowIso } : cur);
+          this.lookupResult.update(cur => cur ? {
+            ...cur,
+            attendance_confirmed_at: nowIso,
+            status: res.data?.status || cur.status,
+            status_label: res.data?.status_label || cur.status_label
+          } : cur);
 
           const targetNumber = apt.appointment_number;
           this.lookupResults.update(list => {
             return list.map(item => {
               if (item.appointment_number === targetNumber) {
-                return { ...item, attendance_confirmed_at: nowIso };
+                return {
+                  ...item,
+                  attendance_confirmed_at: nowIso,
+                  status: res.data?.status || item.status,
+                  status_label: res.data?.status_label || item.status_label
+                };
               }
               return item;
             });

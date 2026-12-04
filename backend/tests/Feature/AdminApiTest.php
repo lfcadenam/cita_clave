@@ -194,6 +194,30 @@ class AdminApiTest extends TestCase
             ]);
     }
 
+    public function test_admin_created_appointment_defaults_to_pending_confirmation(): void
+    {
+        $service = Service::where('tenant_id', $this->tenant->id)
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $response = $this->postJson('/api/v1/admin/appointments', [
+            'service_id' => $service->id,
+            'appointment_date' => Carbon::now()->addDays(3)->format('Y-m-d'),
+            'start_time' => '09:00',
+            'end_time' => '10:00',
+            'client_name' => 'Valentina Restrepo',
+            'client_phone' => '3157778899',
+        ], $this->authHeaders());
+
+        $response->assertCreated()
+            ->assertJsonPath('data.status', AppointmentStatus::PENDING_CONFIRMATION->value);
+
+        $this->assertDatabaseHas('appointments', [
+            'id' => $response->json('data.id'),
+            'status' => AppointmentStatus::PENDING_CONFIRMATION->value,
+        ]);
+    }
+
     public function test_admin_can_create_appointment_and_system_detects_conflicts(): void
     {
         $service = Service::where('tenant_id', $this->tenant->id)->where('is_active', true)->first();
@@ -211,7 +235,7 @@ class AdminApiTest extends TestCase
             'client_phone' => '3157778899',
             'client_email' => 'valentina@example.com',
             'deposit_paid' => 20000,
-            'status' => AppointmentStatus::CONFIRMED->value,
+            'status' => AppointmentStatus::PENDING_CONFIRMATION->value,
             'payment_method' => PaymentMethod::NEQUI_TRANSFER->value,
         ], $this->authHeaders());
 

@@ -20,7 +20,11 @@ class StatsOverviewWidget extends BaseWidget
 
         $todayAppointments = Appointment::query()
             ->whereDate('appointment_date', $today)
-            ->whereIn('status', [AppointmentStatus::CONFIRMED->value, AppointmentStatus::IN_PROGRESS->value])
+            ->whereIn('status', [
+                AppointmentStatus::PENDING_CONFIRMATION->value,
+                AppointmentStatus::CONFIRMED->value,
+                AppointmentStatus::IN_PROGRESS->value,
+            ])
             ->count();
 
         $pendingNequiCount = Appointment::query()

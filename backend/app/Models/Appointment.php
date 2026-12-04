@@ -163,6 +163,7 @@ class Appointment extends Model
             ->whereNotIn('status', [AppointmentStatus::CANCELLED->value])
             ->where(function ($q) {
                 $q->whereIn('status', [
+                    AppointmentStatus::PENDING_CONFIRMATION->value,
                     AppointmentStatus::CONFIRMED->value,
                     AppointmentStatus::PENDING_VERIFICATION->value,
                     AppointmentStatus::IN_PROGRESS->value,
@@ -328,6 +329,28 @@ class Appointment extends Model
     {
         $appKey = (string) config('app.key', 'nuvex_secret_salt_2026');
         return substr(hash_hmac('sha256', "{$this->appointment_number}|{$this->client_phone}", $appKey), 0, 16);
+    }
+
+    public function confirmAttendance(): void
+    {
+        $attributes = [];
+        if (! $this->attendance_confirmed_at) {
+            $attributes['attendance_confirmed_at'] = now();
+        }
+
+        $skipConfirmationNotification = $this->skipObserverConfirmWhatsApp;
+        if ($this->status === AppointmentStatus::PENDING_CONFIRMATION) {
+            $attributes['status'] = AppointmentStatus::CONFIRMED;
+            $this->skipObserverConfirmWhatsApp = true;
+        }
+
+        try {
+            if ($attributes) {
+                $this->update($attributes);
+            }
+        } finally {
+            $this->skipObserverConfirmWhatsApp = $skipConfirmationNotification;
+        }
     }
 
     /**

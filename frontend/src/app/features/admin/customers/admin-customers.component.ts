@@ -9,6 +9,10 @@ import {
   CustomerAppointmentHistoryItem 
 } from '../../../core/services/customer-admin.service';
 import { NuvexNotificationService } from '../../../core/services/nuvex-notification.service';
+import {
+  getAppointmentStatusBadgeClass,
+  getAppointmentStatusLabel
+} from '../../../core/models/appointment-status-presentation';
 
 @Component({
   selector: 'app-admin-customers',
@@ -303,27 +307,10 @@ export class AdminCustomersComponent implements OnInit {
   }
 
   getStatusBadgeClass(status: string): string {
-    switch (status) {
-      case 'CONFIRMED':
-        return 'bg-emerald-50 text-emerald-700 border border-emerald-200/80';
-      case 'PENDING_VERIFICATION':
-        return 'bg-amber-50 text-amber-700 border border-amber-200/80';
-      case 'COMPLETED':
-        return 'bg-purple-50 text-purple-700 border border-purple-200/80';
-      case 'CANCELLED':
-        return 'bg-slate-100 text-slate-600 border border-slate-200';
-      default:
-        return 'bg-slate-100 text-slate-700 border border-slate-200';
-    }
+    return getAppointmentStatusBadgeClass(status);
   }
 
   getStatusLabel(status: string): string {
-    switch (status) {
-      case 'CONFIRMED': return 'Confirmada';
-      case 'PENDING_VERIFICATION': return 'Por Verificar';
-      case 'COMPLETED': return 'Completada';
-      case 'CANCELLED': return 'Cancelada';
-      default: return status || 'Agendada';
-    }
+    return getAppointmentStatusLabel(status);
   }
 }

@@ -22,6 +22,28 @@
 
 ## 📋 Catálogo Completo de Plantillas
 
+### Nueva plantilla: `cita_pendiente_confirmacion`
+* **Propósito:** Avisar a la clienta que su espacio fue reservado desde administración y pedirle que confirme su asistencia.
+* **Nombre de la plantilla:** `cita_pendiente_confirmacion`
+* **Categoría:** `Utilidad`
+* **Idioma:** `Spanish (COL)`
+* **Texto del Cuerpo (Body):**
+```text
+Hola {{1}}, tu espacio está reservado provisionalmente.
+
+💅 Servicio: {{2}}
+📅 Fecha: {{3}}
+⏰ Hora: {{4}}
+📍 Lugar: {{5}}
+
+Confirma tu asistencia para dejar tu cita confirmada abriendo este enlace:
+{{6}}
+
+¡Gracias por confirmar!
+```
+* **Muestras de variables:** nombre, servicio, fecha, hora, lugar y enlace directo de confirmación.
+* **Configuración opcional:** `WHATSAPP_TEMPLATE_PENDING_CONFIRMATION=cita_pendiente_confirmacion`
+
 ### 1. `confirmacion_cita` / `reserva_confirmada`
 * **Propósito:** Notificación principal de confirmación de cita al agendar.
 * **Nombre de la plantilla:** `confirmacion_cita` *(o `reserva_confirmada`)*

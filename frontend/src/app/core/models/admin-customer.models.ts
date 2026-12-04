@@ -17,6 +17,7 @@ export interface CustomerAppointmentHistoryItem {
   status: string;
   status_label: string;
   status_color?: string;
+  attendance_confirmed_at?: string | null;
   total_amount: number;
   deposit_paid: number;
   balance_due: number;

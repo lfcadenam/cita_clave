@@ -136,6 +136,7 @@ class BookingAvailabilityService
             ->whereDate('appointment_date', $targetDate)
             ->where(function ($query) {
                 $query->whereIn('status', [
+                    AppointmentStatus::PENDING_CONFIRMATION->value,
                     AppointmentStatus::CONFIRMED->value,
                     AppointmentStatus::PENDING_VERIFICATION->value,
                     AppointmentStatus::IN_PROGRESS->value,

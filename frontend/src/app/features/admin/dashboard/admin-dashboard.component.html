@@ -462,6 +462,11 @@
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" [ngClass]="getStatusBadgeClass(apt.status)">
                       {{ getStatusLabel(apt.status) }}
                     </span>
+                    @if (apt.attendance_confirmed_at) {
+                      <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200" title="Asistencia confirmada por WhatsApp">
+                        WhatsApp ✓
+                      </span>
+                    }
                     @if (!apt.client.is_new) {
                       <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
                         Clienta VIP

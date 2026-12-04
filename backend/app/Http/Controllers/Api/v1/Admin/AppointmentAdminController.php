@@ -258,8 +258,8 @@ class AppointmentAdminController extends Controller
             $adminNotes = $adminNotes ? "{$serviceSummary}\n{$adminNotes}" : $serviceSummary;
         }
 
-        // Estado por defecto para reservas creadas desde administración
-        $status = $validated['status'] ?? AppointmentStatus::CONFIRMED->value;
+        // Las citas creadas desde administración esperan la confirmación de asistencia de la clienta.
+        $status = $validated['status'] ?? AppointmentStatus::PENDING_CONFIRMATION->value;
         $paymentMethod = $validated['payment_method'] ?? PaymentMethod::NEQUI_TRANSFER->value;
 
         $appointment = new Appointment([
@@ -300,7 +300,7 @@ class AppointmentAdminController extends Controller
             // Log de resiliencia
         }
 
-        // Notificar por WhatsApp a la clienta sobre su cita creada (plantilla oficial confirmacion_cita)
+        // Notificar por WhatsApp a la clienta con la plantilla correspondiente al estado de la cita.
         try {
             $whatsAppService = app(WhatsAppNotificationService::class);
             $whatsAppService->sendBookingConfirmation($appointment);
@@ -642,6 +642,7 @@ class AppointmentAdminController extends Controller
             'status' => $appointment->status?->value,
             'status_label' => $appointment->status?->label(),
             'status_color' => $appointment->status?->color(),
+            'attendance_confirmed_at' => $appointment->attendance_confirmed_at?->toIso8601String(),
             'payment_method' => $appointment->payment_method?->value,
             'payment_method_label' => $appointment->payment_method?->label(),
             'financials' => [
@@ -691,7 +692,6 @@ class AppointmentAdminController extends Controller
                 'cancellation_reason' => $appointment->cancellation_reason,
                 'cancelled_at' => $appointment->cancelled_at?->toIso8601String(),
             ];
-            $data['attendance_confirmed_at'] = $appointment->attendance_confirmed_at?->toIso8601String();
         }
 
         return $data;

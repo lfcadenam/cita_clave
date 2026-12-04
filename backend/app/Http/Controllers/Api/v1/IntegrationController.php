@@ -23,6 +23,7 @@ class IntegrationController extends Controller
         $targetDate = $now->copy()->addHours($hours)->toDateString();
 
         $appointments = Appointment::whereIn('status', [
+                AppointmentStatus::PENDING_CONFIRMATION->value,
                 AppointmentStatus::CONFIRMED->value,
                 AppointmentStatus::PENDING_VERIFICATION->value,
             ])
@@ -52,9 +53,7 @@ class IntegrationController extends Controller
             ], 404);
         }
 
-        $appointment->update([
-            'attendance_confirmed_at' => now(),
-        ]);
+        $appointment->confirmAttendance();
 
         Log::info("Asistencia confirmada vía integración n8n para cita #{$appointment->appointment_number}");
 
