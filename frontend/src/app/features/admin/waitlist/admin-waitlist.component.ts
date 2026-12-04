@@ -24,6 +24,7 @@ export class AdminWaitlistComponent implements OnInit {
 
   readonly waitlist = signal<WaitlistItem[]>([]);
   readonly isLoadingWaitlist = signal<boolean>(false);
+  readonly notifyingId = signal<number | null>(null);
 
   ngOnInit(): void {
     this.loadWaitlist();
@@ -39,6 +40,21 @@ export class AdminWaitlistComponent implements OnInit {
       error: (err) => {
         console.error('Error al cargar lista de espera:', err);
         this.isLoadingWaitlist.set(false);
+      }
+    });
+  }
+
+  notifyClientAuto(item: WaitlistItem): void {
+    this.notifyingId.set(item.id);
+    this.waitlistService.notifyWaitlistEntry(item.id).subscribe({
+      next: (res) => {
+        this.notifyingId.set(null);
+        this.nuvexNotify.success('Aviso enviado', res.message || `Se notificó por WhatsApp a ${item.client_name}.`);
+        this.loadWaitlist();
+      },
+      error: (err) => {
+        this.notifyingId.set(null);
+        this.nuvexNotify.error('No se pudo notificar', err?.error?.message || 'Error al enviar el aviso por WhatsApp.');
       }
     });
   }

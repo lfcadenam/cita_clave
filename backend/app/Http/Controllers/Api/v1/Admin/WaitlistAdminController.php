@@ -69,6 +69,31 @@ class WaitlistAdminController extends Controller
     }
 
     /**
+     * Notificar por WhatsApp en 1 clic a una clienta en lista de espera.
+     */
+    public function notify(int $id, \App\Services\WaitlistAutomationService $automationService): JsonResponse
+    {
+        $item = Waitlist::query()->findOrFail($id);
+
+        if (blank($item->client_phone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'La clienta no tiene un teléfono registrado para notificar por WhatsApp.',
+            ], 422);
+        }
+
+        $sent = $automationService->notifySingleEntry($item);
+
+        return response()->json([
+            'success' => $sent,
+            'message' => $sent
+                ? 'Notificación de cupo disponible enviada por WhatsApp.'
+                : 'No fue posible entregar la notificación por WhatsApp en este momento.',
+            'data' => $item->fresh(),
+        ], $sent ? 200 : 502);
+    }
+
+    /**
      * Eliminar entrada de la lista de espera.
      */
     public function destroy(int $id): JsonResponse

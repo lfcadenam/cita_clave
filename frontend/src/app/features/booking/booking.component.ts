@@ -1,8 +1,10 @@
 import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { StorageService } from '../../core/services/storage.service';
+import { PublicTenantContextService } from '../../core/services/public-tenant-context.service';
 import { NuvexNotificationService } from '../../core/services/nuvex-notification.service';
 import { Service, AvailableSlot, ClientProfile, AppointmentResponse, SalonProfile } from '../../core/models/booking.models';
 import { environment } from '../../../environments/environment';
@@ -18,6 +20,8 @@ export class BookingComponent implements OnInit {
   private api = inject(ApiService);
   private storage = inject(StorageService);
   private fb = inject(FormBuilder);
+  private route = inject(ActivatedRoute);
+  private publicTenantContext = inject(PublicTenantContextService);
   private nuvexNotify = inject(NuvexNotificationService);
 
   // Stepper State: 1: Servicio, 2: Horario, 3: Tus Datos, 4: Abono, 5: Confirmación VIP
@@ -38,19 +42,78 @@ export class BookingComponent implements OnInit {
   selectedService = signal<Service | null>(null);
   detailService = signal<Service | null>(null);
 
-  // Category Filter Tabs
+  // Diccionario de etiquetas legibles para categorías de cualquier tipo de salón
+  private readonly categoryLabelsMap: Record<string, string> = {
+    ALL: 'Todos',
+    COMBOS: 'Combos',
+    MANICURA: 'Manicura',
+    PEDICURA: 'Pedicura',
+    SISTEMAS_ARTIFICIALES: 'Polygel',
+    REPARACION_RETIRO: 'Reparación y Retiro',
+    PESTANAS_CEJAS: 'Pestañas & Cejas',
+    FACIAL: 'Cuidado Facial',
+    LABIOS: 'Labios',
+    CORPORAL_MASAJES: 'Masajes & Spa',
+    DEPILACION: 'Depilación',
+    CABELLO: 'Cabello',
+    BARBERIA: 'Barbería',
+    MAQUILLAJE: 'Maquillaje',
+  };
+
+  // Category Filter Tabs (calculadas dinámicamente según los servicios activos del salón)
   categories = [
     { key: 'ALL', label: 'Todos' },
     { key: 'COMBOS', label: 'Combos' },
     { key: 'MANICURA', label: 'Manicura' },
     { key: 'PEDICURA', label: 'Pedicura' },
     { key: 'SISTEMAS_ARTIFICIALES', label: 'Polygel' },
+    { key: 'REPARACION_RETIRO', label: 'Reparación y Retiro' },
     { key: 'PESTANAS_CEJAS', label: 'Pestañas & Cejas' },
     { key: 'FACIAL', label: 'Cuidado Facial' },
     { key: 'LABIOS', label: 'Labios' },
     { key: 'CORPORAL_MASAJES', label: 'Masajes & Spa' },
     { key: 'DEPILACION', label: 'Depilación' }
   ];
+
+  visibleCategories = computed(() => {
+    const activeServices = this.services();
+    const result: Array<{ key: string; label: string }> = [{ key: 'ALL', label: 'Todos' }];
+
+    if (!activeServices.length) {
+      return result;
+    }
+
+    const presentKeys = new Set<string>();
+    for (const svc of activeServices) {
+      const rawCat = (svc.category || '').trim().toUpperCase();
+      if (rawCat) {
+        presentKeys.add(rawCat);
+      }
+    }
+
+    // Respetar el orden preferido para categorías conocidas
+    for (const cat of this.categories) {
+      if (cat.key !== 'ALL' && presentKeys.has(cat.key)) {
+        result.push(cat);
+        presentKeys.delete(cat.key);
+      }
+    }
+
+    // Agregar dinámicamente cualquier categoría adicional configurada por otros giros de salón
+    for (const extraKey of presentKeys) {
+      const label = this.categoryLabelsMap[extraKey] || this.formatCustomCategoryLabel(extraKey);
+      result.push({ key: extraKey, label });
+    }
+
+    return result;
+  });
+
+  private formatCustomCategoryLabel(rawKey: string): string {
+    return rawKey
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, char => char.toUpperCase());
+  }
 
   // Slots & Days State
   private getInitialDays(): { date: string; day_short: string; day_number: number; month_short: string; is_open: boolean }[] {
@@ -209,8 +272,8 @@ export class BookingComponent implements OnInit {
   });
 
   getCategoryLabel(key: string): string {
-    const cat = this.categories.find(c => c.key === key);
-    return cat ? cat.label : key;
+    const upper = (key || '').trim().toUpperCase();
+    return this.categoryLabelsMap[upper] || this.formatCustomCategoryLabel(upper);
   }
 
   formatPrice(amount?: number | string | null): string {
@@ -273,9 +336,25 @@ export class BookingComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
     this.generateUpcomingDays();
-    this.loadSalonProfile();
-    this.loadServices();
-    this.loadNequiInfo();
+
+    this.route.paramMap.subscribe(params => {
+      const routeSlug = params.get('slug');
+      const querySlug = this.route.snapshot.queryParamMap.get('tenant')
+        || this.route.snapshot.queryParamMap.get('slug');
+      const resolvedSlug = routeSlug || querySlug || null;
+
+      if (resolvedSlug) {
+        this.publicTenantContext.setSlug(resolvedSlug);
+      } else {
+        this.publicTenantContext.clearSlug();
+      }
+
+      this.selectedCategory.set('ALL');
+      this.selectedService.set(null);
+      this.loadSalonProfile();
+      this.loadServices();
+      this.loadNequiInfo();
+    });
   }
 
   loadSalonProfile(): void {

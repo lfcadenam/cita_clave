@@ -30,6 +30,13 @@ export class WaitlistAdminService {
   }
 
   /**
+   * Enviar aviso automático por WhatsApp de cupo disponible a una clienta en lista de espera.
+   */
+  notifyWaitlistEntry(id: number): Observable<{ success: boolean; message: string; data: WaitlistItem }> {
+    return this.http.post<{ success: boolean; message: string; data: WaitlistItem }>(`${this.apiUrl}/${id}/notify`, {});
+  }
+
+  /**
    * Eliminar solicitud de lista de espera.
    */
   deleteWaitlist(id: number): Observable<void> {

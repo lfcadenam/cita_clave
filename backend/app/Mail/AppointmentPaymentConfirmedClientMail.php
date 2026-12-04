@@ -31,8 +31,9 @@ class AppointmentPaymentConfirmedClientMail extends Mailable
         $tenant = $this->appointment->tenant;
         $service = $this->appointment->service;
 
-        $voucherUrl = url('/citas/' . $this->appointment->appointment_number);
-        $calendarIcsUrl = url('/citas/' . $this->appointment->appointment_number . '/calendar');
+        $voucherPath = '/citas/' . $this->appointment->appointment_number;
+        $voucherUrl = $tenant ? $tenant->buildUrl($voucherPath) : url($voucherPath);
+        $calendarIcsUrl = $tenant ? $tenant->buildUrl($voucherPath . '/calendar') : url($voucherPath . '/calendar');
 
         $phoneClean = preg_replace('/\D/', '', $tenant?->whatsapp_number ?: ($tenant?->phone ?: '3103248385'));
         $whatsappMsg = urlencode("Hola {$tenant?->displayName}, vi que mi pago fue aprobado para la cita #{$this->appointment->appointment_number}. ¡Nos vemos pronto!");

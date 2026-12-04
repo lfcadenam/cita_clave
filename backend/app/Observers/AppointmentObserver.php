@@ -6,6 +6,7 @@ use App\Enums\AppointmentStatus;
 use App\Enums\PaymentMethod;
 use App\Models\Appointment;
 use App\Services\AppointmentMailNotificationService;
+use App\Services\WaitlistAutomationService;
 use App\Services\WhatsAppNotificationService;
 use Illuminate\Support\Facades\Log;
 
@@ -14,7 +15,8 @@ class AppointmentObserver
     public function __construct(
         protected AppointmentMailNotificationService $mailService,
         protected \App\Services\BookingAvailabilityService $availabilityService,
-        protected WhatsAppNotificationService $whatsAppService
+        protected WhatsAppNotificationService $whatsAppService,
+        protected WaitlistAutomationService $waitlistAutomationService
     ) {}
 
     /**
@@ -61,16 +63,19 @@ class AppointmentObserver
      */
     public function updated(Appointment $appointment): void
     {
+        $originalStatus = $appointment->getOriginal('status');
+        $originalStatusValue = $originalStatus instanceof AppointmentStatus
+            ? $originalStatus->value
+            : (string) $originalStatus;
+
         // 1. Detectar si el estado transitó a CONFIRMADO (Abono verificado o cita confirmada)
         if (
             !$appointment->skipObserverConfirmWhatsApp
             && $appointment->wasChanged('status')
             && $appointment->status === AppointmentStatus::CONFIRMED
         ) {
-            $originalStatus = $appointment->getOriginal('status');
-            
             // Si el estado previo no era CONFIRMED, notificamos que el pago fue validado y la cita confirmada
-            if ($originalStatus !== AppointmentStatus::CONFIRMED && $originalStatus !== AppointmentStatus::CONFIRMED->value) {
+            if ($originalStatusValue !== AppointmentStatus::CONFIRMED->value) {
                 // Notificación por correo a la clienta (solo si está habilitado)
                 if ($this->mailService->isEnabled()) {
                     try {
@@ -94,13 +99,17 @@ class AppointmentObserver
         }
 
         // 2. Detectar si el estado transitó a CANCELADO
+        $wasRealBookedSlot = in_array($originalStatusValue, [
+            AppointmentStatus::CONFIRMED->value,
+            AppointmentStatus::PENDING_VERIFICATION->value,
+        ], true);
+
         if (
             !$appointment->skipObserverCancelWhatsApp
             && $appointment->wasChanged('status')
             && $appointment->status === AppointmentStatus::CANCELLED
         ) {
-            $originalStatus = $appointment->getOriginal('status');
-            if ($originalStatus !== AppointmentStatus::CANCELLED && $originalStatus !== AppointmentStatus::CANCELLED->value) {
+            if ($originalStatusValue !== AppointmentStatus::CANCELLED->value) {
                 try {
                     $this->whatsAppService->sendAppointmentCancelled($appointment, $appointment->cancellation_reason);
                 } catch (\Throwable $e) {
@@ -109,15 +118,49 @@ class AppointmentObserver
             }
         }
 
+        // 2b. Auto-Fill de Lista de Espera cuando se libera un cupo real por cancelación
+        if (
+            !$appointment->skipObserverWaitlistNotify
+            && $wasRealBookedSlot
+            && $appointment->wasChanged('status')
+            && $appointment->status === AppointmentStatus::CANCELLED
+            && $appointment->tenant_id
+            && $appointment->appointment_date
+        ) {
+            try {
+                $this->waitlistAutomationService->notifyMatchingWaitlistForFreedSlot(
+                    tenantId: (int) $appointment->tenant_id,
+                    freedDate: $appointment->appointment_date,
+                    serviceId: $appointment->service_id ? (int) $appointment->service_id : null,
+                    freedStartTime: (string) $appointment->start_time
+                );
+            } catch (\Throwable $e) {
+                Log::warning("No se pudo disparar lista de espera tras cancelar cita #{$appointment->appointment_number}: " . $e->getMessage());
+            }
+        }
+
         // Si cambió el horario, fecha o estado, recalcular el almuerzo de la fecha afectada
         if ($appointment->wasChanged(['status', 'start_time', 'end_time', 'appointment_date'])) {
             $this->availabilityService->recalculateLunchForDate($appointment->appointment_date, $appointment->tenant_id);
 
-            // Si cambió la fecha, recalcular también la fecha anterior
+            // Si cambió la fecha, recalcular también la fecha anterior y notificar lista de espera en la fecha liberada
             if ($appointment->wasChanged('appointment_date')) {
                 $originalDate = $appointment->getOriginal('appointment_date');
                 if ($originalDate) {
                     $this->availabilityService->recalculateLunchForDate($originalDate, $appointment->tenant_id);
+
+                    if (!$appointment->skipObserverWaitlistNotify && $wasRealBookedSlot && $appointment->tenant_id) {
+                        try {
+                            $this->waitlistAutomationService->notifyMatchingWaitlistForFreedSlot(
+                                tenantId: (int) $appointment->tenant_id,
+                                freedDate: $originalDate,
+                                serviceId: $appointment->service_id ? (int) $appointment->service_id : null,
+                                freedStartTime: (string) ($appointment->getOriginal('start_time') ?? '')
+                            );
+                        } catch (\Throwable $e) {
+                            Log::warning("No se pudo disparar lista de espera tras reagendar cita #{$appointment->appointment_number}: " . $e->getMessage());
+                        }
+                    }
                 }
             }
         }

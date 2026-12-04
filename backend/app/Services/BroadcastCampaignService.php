@@ -111,7 +111,7 @@ class BroadcastCampaignService
             'status' => 'draft',
             'metadata' => [
                 'promo_text' => $data['promo_text'] ?? null,
-                'target_url' => $data['target_url'] ?? url('/'),
+                'target_url' => $data['target_url'] ?? $tenant->buildBookingUrl(),
                 'customer_ids' => $data['customer_ids'] ?? [],
             ],
             'created_by_user_id' => $user?->id,
@@ -252,6 +252,7 @@ class BroadcastCampaignService
 
             $success = false;
             $errorMsg = null;
+            $wamid = null;
 
             try {
                 if (!empty($campaign->template_key) && $campaign->template_key !== 'custom') {
@@ -285,6 +286,7 @@ class BroadcastCampaignService
                     );
 
                     $success = (bool) ($res['success'] ?? false);
+                    $wamid = isset($res['wamid']) && $res['wamid'] !== 'OK' ? (string) $res['wamid'] : null;
                     $errorMsg = $success ? null : ($res['message'] ?? 'Fallo de entrega Meta');
                 } else {
                     // Texto libre personalizado
@@ -296,6 +298,7 @@ class BroadcastCampaignService
 
                     $res = $this->whatsAppService->sendViaMetaWithDetails($phone, $body, $tenant);
                     $success = (bool) ($res['success'] ?? false);
+                    $wamid = isset($res['wamid']) && $res['wamid'] !== 'OK' ? (string) $res['wamid'] : null;
                     if (!$success) {
                         $this->whatsAppService->sendViaLog($phone, $body);
                         // En entorno de log se considera enviado con éxito para pruebas locales
@@ -312,11 +315,15 @@ class BroadcastCampaignService
             }
 
             if ($success) {
-                $recipient->update([
+                $payload = [
                     'status' => 'sent',
                     'sent_at' => now(),
                     'error_message' => null,
-                ]);
+                ];
+                if ($wamid && \Illuminate\Support\Facades\Schema::hasColumn('broadcast_recipients', 'whatsapp_wamid')) {
+                    $payload['whatsapp_wamid'] = $wamid;
+                }
+                $recipient->update($payload);
                 $sentCount++;
             } else {
                 $recipient->update([

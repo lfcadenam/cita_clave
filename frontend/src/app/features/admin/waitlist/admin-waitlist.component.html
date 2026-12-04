@@ -1,9 +1,9 @@
 <div class="bg-white rounded-[32px] border border-slate-200/80 shadow-xs p-6 flex flex-col gap-5">
   
-  <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
     <div>
       <h2 class="text-lg font-bold text-slate-900">Lista de Espera de Clientas</h2>
-      <p class="text-xs text-slate-500">Clientas que solicitaron cita para fechas saturadas y esperan un turno disponible</p>
+      <p class="text-xs text-slate-500">Se notifica automáticamente por WhatsApp cuando se libera un cupo por cancelación o reagendamiento en la misma fecha.</p>
     </div>
     <button (click)="loadWaitlist()" class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer">
       Actualizar Lista
@@ -38,14 +38,19 @@
               </span>
             </td>
             <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
-              <button (click)="openWhatsAppChat(item.client_phone, item.client_name, item.requested_date, item.preferred_time_range || '', item.service?.name || '')" class="px-2.5 py-1 rounded-xl bg-green-500 text-white text-[11px] font-bold cursor-pointer">
-                WhatsApp
-              </button>
               @if (item.status === 'PENDING') {
-                <button (click)="updateWaitlistStatus(item.id, 'NOTIFIED')" class="px-2.5 py-1 rounded-xl bg-blue-600 text-white text-[11px] font-semibold cursor-pointer">
-                  Notificada
+                <button
+                  type="button"
+                  (click)="notifyClientAuto(item)"
+                  [disabled]="notifyingId() === item.id"
+                  class="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  {{ notifyingId() === item.id ? 'Enviando...' : 'Avisar cupo' }}
                 </button>
               }
+              <button (click)="openWhatsAppChat(item.client_phone, item.client_name, item.requested_date, item.preferred_time_range || '', item.service?.name || '')" class="px-2.5 py-1 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer transition-colors">
+                Chat manual
+              </button>
               <button (click)="deleteWaitlistItem(item.id)" class="px-2 py-1 rounded-xl text-rose-600 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer">
                 Retirar
               </button>

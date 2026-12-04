@@ -2,9 +2,13 @@ import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
-  // Flujo Público de Reservas para Clientes
+  // Flujo Público de Reservas para Clientes (Dominio propio o acceso directo por slug /s/:slug)
   {
     path: '',
+    loadComponent: () => import('./features/booking/booking.component').then(m => m.BookingComponent)
+  },
+  {
+    path: 's/:slug',
     loadComponent: () => import('./features/booking/booking.component').then(m => m.BookingComponent)
   },
   

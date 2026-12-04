@@ -32,7 +32,8 @@ class AppointmentBookedClientMail extends Mailable
         $tenant = $this->appointment->tenant;
         $service = $this->appointment->service;
 
-        $voucherUrl = url('/citas/' . $this->appointment->appointment_number);
+        $voucherPath = '/citas/' . $this->appointment->appointment_number;
+        $voucherUrl = $tenant ? $tenant->buildUrl($voucherPath) : url($voucherPath);
         $phoneClean = preg_replace('/\D/', '', $tenant?->whatsapp_number ?: ($tenant?->phone ?: '3103248385'));
         $whatsappMsg = urlencode("Hola {$tenant?->displayName}, tengo una duda sobre mi cita #{$this->appointment->appointment_number} de {$service?->name}.");
         $whatsappUrl = "https://wa.me/57{$phoneClean}?text={$whatsappMsg}";

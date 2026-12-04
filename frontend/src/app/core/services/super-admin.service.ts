@@ -4,7 +4,8 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { 
   PlatformAnalytics, 
-  SuperTenant, 
+  SuperTenant,
+  CreateTenantPayload,
   SuperUser,
   EmailTemplatesCatalogData,
   EmailTemplatePreviewResult
@@ -38,9 +39,9 @@ export class SuperAdminService {
   }
 
   /**
-   * Crear nuevo tenant / salón.
+   * Crear nuevo tenant / salón con aprovisionamiento automático opcional.
    */
-  createTenant(payload: Partial<SuperTenant>): Observable<SuperTenant> {
+  createTenant(payload: CreateTenantPayload): Observable<SuperTenant> {
     return this.http.post<{ success: boolean; data: SuperTenant }>(`${this.apiUrl}/tenants`, payload).pipe(
       map(res => res.data)
     );
@@ -231,6 +232,10 @@ export interface ReminderJobRunNotificationItem {
   whatsapp_status: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending' | string;
   raw_whatsapp_status: string;
   whatsapp_error: string | null;
+  whatsapp_wamid?: string | null;
+  delivery_status?: 'sent' | 'delivered' | 'read' | 'failed' | string | null;
+  delivered_at?: string | null;
+  read_at?: string | null;
   mail_sent: boolean;
   notified_at: string | null;
   attendance_confirmed_at: string | null;

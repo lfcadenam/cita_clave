@@ -163,10 +163,10 @@
           </div>
         </div>
 
-        <!-- Category Pills (Flat Solid Colors) -->
-        <div class="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar scroll-smooth">
+        <!-- Category Pills (Dinámicas según los servicios activos del salón) -->
+        <div *ngIf="visibleCategories().length > 1" class="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar scroll-smooth">
           <button type="button" 
-                  *ngFor="let cat of categories"
+                  *ngFor="let cat of visibleCategories()"
                   (click)="selectedCategory.set(cat.key)"
                   class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer"
                   [ngClass]="selectedCategory() === cat.key ? (cat.key === 'ALL' ? 'bg-[#2D2327] text-white shadow-xs' : 'bg-[#8E4D5E] text-white shadow-xs') : 'bg-white text-stone-700 border border-[#EFEAE6] hover:bg-[#FAF4F6] hover:text-[#8E4D5E]'">

@@ -10,16 +10,19 @@ use App\Mail\AppointmentBookedClientMail;
 use App\Mail\AppointmentPaymentConfirmedClientMail;
 use App\Mail\AppointmentReminder24hClientMail;
 use App\Models\Appointment;
+use App\Models\BlockedSlot;
 use App\Models\ReminderJobRun;
 use App\Models\ReminderJobRunLog;
 use App\Models\Service;
 use App\Models\SystemSetting;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\WorkingSchedule;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -136,7 +139,8 @@ class SuperAdminController extends Controller
         $tenants = Tenant::withCount([
             'appointments' => fn ($q) => $q->withoutGlobalScopes(),
             'users'
-        ])->orderBy('created_at', 'desc')->get();
+        ])->orderBy('created_at', 'desc')->get()
+            ->each(fn (Tenant $t) => $t->setAttribute('booking_url', $t->buildBookingUrl()));
 
         return response()->json([
             'success' => true,
@@ -156,6 +160,8 @@ class SuperAdminController extends Controller
             'users'
         ])->findOrFail($id);
 
+        $tenant->setAttribute('booking_url', $tenant->buildBookingUrl());
+
         return response()->json([
             'success' => true,
             'data' => $tenant,
@@ -163,7 +169,8 @@ class SuperAdminController extends Controller
     }
 
     /**
-     * Crear un nuevo salón / tenant.
+     * Crear un nuevo salón / tenant con aprovisionamiento automático de horarios base
+     * y creación opcional del usuario administrador inicial.
      */
     public function createTenant(Request $request): JsonResponse
     {
@@ -184,6 +191,7 @@ class SuperAdminController extends Controller
             'address' => 'nullable|string|max:255',
             'schedule_summary' => 'nullable|string|max:255',
             'specialties' => 'nullable|string|max:255',
+            'google_review_url' => 'nullable|url|max:500',
             'nequi_phone' => 'nullable|string|max:50',
             'nequi_account_holder' => 'nullable|string|max:255',
             'nequi_account_type' => 'nullable|string|max:50',
@@ -198,6 +206,17 @@ class SuperAdminController extends Controller
             'subscription_status' => 'nullable|string|max:50',
             'max_appointments_per_month' => 'nullable|integer|min:1',
             'is_active' => 'nullable|boolean',
+            // Automatizaciones CRM por salón (Fase 3)
+            'reactivation_enabled' => 'nullable|boolean',
+            'reactivation_days' => 'nullable|integer|min:7|max:180',
+            'post_service_followup_enabled' => 'nullable|boolean',
+            'post_service_delay_hours' => 'nullable|integer|min:1|max:48',
+            // Onboarding 1-clic opcional
+            'provision_default_schedule' => 'nullable|boolean',
+            'admin_name' => 'nullable|string|max:255',
+            'admin_email' => 'nullable|email|max:255|unique:users,email|required_with:admin_password',
+            'admin_password' => 'nullable|string|min:8|required_with:admin_email',
+            'admin_phone' => 'nullable|string|max:50',
         ]);
 
         $slug = ! empty($validated['slug']) ? Str::slug($validated['slug']) : Str::slug($validated['name']);
@@ -208,47 +227,125 @@ class SuperAdminController extends Controller
             $counter++;
         }
 
-        $tenant = Tenant::create([
-            'name' => trim($validated['name']),
-            'short_name' => $validated['short_name'] ?? null,
-            'business_type' => $validated['business_type'] ?? 'ESTUDIO DE BELLEZA',
-            'slug' => $slug,
-            'domain' => $validated['domain'] ?? null,
-            'logo_path' => $validated['logo_path'] ?? null,
-            'primary_color' => $validated['primary_color'] ?? '#0d9488',
-            'phone' => $validated['phone'] ?? null,
-            'whatsapp_number' => $validated['whatsapp_number'] ?? ($validated['phone'] ?? null),
-            'email' => ! empty($validated['email']) ? trim($validated['email']) : null,
-            'city' => $validated['city'] ?? 'Bogotá',
-            'address' => $validated['address'] ?? null,
-            'schedule_summary' => $validated['schedule_summary'] ?? 'Lunes a Sábado 8:00 AM - 6:00 PM',
-            'specialties' => $validated['specialties'] ?? null,
-            'nequi_phone' => $validated['nequi_phone'] ?? null,
-            'nequi_account_holder' => $validated['nequi_account_holder'] ?? null,
-            'nequi_account_type' => $validated['nequi_account_type'] ?? 'Personal',
-            'bold_api_key' => $validated['bold_api_key'] ?? null,
-            'bold_secret_key' => $validated['bold_secret_key'] ?? null,
-            'whatsapp_driver' => $validated['whatsapp_driver'] ?? null,
-            'meta_phone_number_id' => $validated['meta_phone_number_id'] ?? null,
-            'meta_waba_id' => $validated['meta_waba_id'] ?? null,
-            'meta_verify_token' => $validated['meta_verify_token'] ?? null,
-            'meta_access_token' => $validated['meta_access_token'] ?? null,
-            'plan_name' => $validated['plan_name'] ?? 'Pro Salon',
-            'subscription_status' => $validated['subscription_status'] ?? 'active',
-            'max_appointments_per_month' => $validated['max_appointments_per_month'] ?? 500,
-            'is_active' => $validated['is_active'] ?? true,
-        ]);
+        $provisionDefaultSchedule = array_key_exists('provision_default_schedule', $validated)
+            ? (bool) $validated['provision_default_schedule']
+            : true;
+
+        $createdAdmin = null;
+
+        $tenant = DB::transaction(function () use ($validated, $slug, $provisionDefaultSchedule, &$createdAdmin) {
+            $tenant = Tenant::create([
+                'name' => trim($validated['name']),
+                'short_name' => $validated['short_name'] ?? null,
+                'business_type' => $validated['business_type'] ?? 'ESTUDIO DE BELLEZA',
+                'slug' => $slug,
+                'domain' => ! empty($validated['domain']) ? trim($validated['domain']) : null,
+                'logo_path' => $validated['logo_path'] ?? null,
+                'primary_color' => $validated['primary_color'] ?? '#0d9488',
+                'phone' => $validated['phone'] ?? null,
+                'whatsapp_number' => $validated['whatsapp_number'] ?? ($validated['phone'] ?? null),
+                'email' => ! empty($validated['email']) ? trim($validated['email']) : null,
+                'city' => $validated['city'] ?? 'Bogotá',
+                'address' => $validated['address'] ?? null,
+                'schedule_summary' => $validated['schedule_summary'] ?? 'Lunes a Sábado 8:00 AM - 6:00 PM',
+                'specialties' => $validated['specialties'] ?? null,
+                'google_review_url' => ! empty($validated['google_review_url']) ? trim($validated['google_review_url']) : null,
+                'nequi_phone' => $validated['nequi_phone'] ?? null,
+                'nequi_account_holder' => $validated['nequi_account_holder'] ?? null,
+                'nequi_account_type' => $validated['nequi_account_type'] ?? 'Personal',
+                'bold_api_key' => $validated['bold_api_key'] ?? null,
+                'bold_secret_key' => $validated['bold_secret_key'] ?? null,
+                'whatsapp_driver' => $validated['whatsapp_driver'] ?? null,
+                'meta_phone_number_id' => $validated['meta_phone_number_id'] ?? null,
+                'meta_waba_id' => $validated['meta_waba_id'] ?? null,
+                'meta_verify_token' => $validated['meta_verify_token'] ?? null,
+                'meta_access_token' => $validated['meta_access_token'] ?? null,
+                'plan_name' => $validated['plan_name'] ?? 'Pro Salon',
+                'subscription_status' => $validated['subscription_status'] ?? 'active',
+                'max_appointments_per_month' => $validated['max_appointments_per_month'] ?? 500,
+                'is_active' => $validated['is_active'] ?? true,
+                'reactivation_enabled' => (bool) ($validated['reactivation_enabled'] ?? false),
+                'reactivation_days' => (int) ($validated['reactivation_days'] ?? 30),
+                'post_service_followup_enabled' => (bool) ($validated['post_service_followup_enabled'] ?? false),
+                'post_service_delay_hours' => (int) ($validated['post_service_delay_hours'] ?? 2),
+            ]);
+
+            if ($provisionDefaultSchedule) {
+                $this->provisionDefaultSchedulesForTenant($tenant);
+            }
+
+            if (! empty($validated['admin_email']) && ! empty($validated['admin_password'])) {
+                $createdAdmin = User::create([
+                    'name' => trim((string) ($validated['admin_name'] ?: ('Admin ' . ($tenant->short_name ?: $tenant->name)))),
+                    'email' => strtolower(trim((string) $validated['admin_email'])),
+                    'password' => Hash::make((string) $validated['admin_password']),
+                    'phone' => ! empty($validated['admin_phone'])
+                        ? trim((string) $validated['admin_phone'])
+                        : ($tenant->whatsapp_number ?: $tenant->phone),
+                    'role' => UserRole::ADMIN,
+                    'tenant_id' => $tenant->id,
+                    'is_active' => true,
+                ]);
+            }
+
+            return $tenant;
+        });
 
         $tenant->loadCount([
             'appointments' => fn ($q) => $q->withoutGlobalScopes(),
             'users'
         ]);
+        $tenant->setAttribute('booking_url', $tenant->buildBookingUrl());
 
         return response()->json([
             'success' => true,
-            'message' => 'Salón creado exitosamente.',
+            'message' => $createdAdmin
+                ? 'Salón, horarios base y usuario administrador creados exitosamente.'
+                : 'Salón y horarios base creados exitosamente.',
             'data' => $tenant,
+            'provisioned' => [
+                'schedules_created' => $provisionDefaultSchedule,
+                'admin_user' => $createdAdmin ? [
+                    'id' => $createdAdmin->id,
+                    'name' => $createdAdmin->name,
+                    'email' => $createdAdmin->email,
+                ] : null,
+            ],
         ], 201);
+    }
+
+    /**
+     * Genera los 7 horarios semanales base y el bloqueo recurrente de almuerzo para un salón nuevo.
+     */
+    protected function provisionDefaultSchedulesForTenant(Tenant $tenant): void
+    {
+        $days = [
+            ['day_of_week' => 1, 'day_name' => 'Lunes', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '18:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 2, 'day_name' => 'Martes', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '18:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 3, 'day_name' => 'Miércoles', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '18:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 4, 'day_name' => 'Jueves', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '18:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 5, 'day_name' => 'Viernes', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '18:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 6, 'day_name' => 'Sábado', 'is_working_day' => true, 'open_time' => '08:00:00', 'close_time' => '17:00:00', 'slot_interval_minutes' => 30],
+            ['day_of_week' => 0, 'day_name' => 'Domingo', 'is_working_day' => false, 'open_time' => '09:00:00', 'close_time' => '14:00:00', 'slot_interval_minutes' => 30],
+        ];
+
+        foreach ($days as $day) {
+            WorkingSchedule::withoutGlobalScopes()->updateOrCreate(
+                ['tenant_id' => $tenant->id, 'day_of_week' => $day['day_of_week']],
+                array_merge($day, ['tenant_id' => $tenant->id])
+            );
+        }
+
+        BlockedSlot::withoutGlobalScopes()->firstOrCreate(
+            ['tenant_id' => $tenant->id, 'title' => 'Hora de Almuerzo & Descanso'],
+            [
+                'tenant_id' => $tenant->id,
+                'start_time' => '13:00:00',
+                'end_time' => '14:00:00',
+                'is_recurring' => true,
+                'reason' => 'Horario habitual de almuerzo',
+            ]
+        );
     }
 
     /**
@@ -288,6 +385,11 @@ class SuperAdminController extends Controller
             'subscription_status' => 'nullable|string|max:50',
             'max_appointments_per_month' => 'nullable|integer|min:1',
             'is_active' => 'nullable|boolean',
+            'google_review_url' => 'nullable|url|max:500',
+            'reactivation_enabled' => 'nullable|boolean',
+            'reactivation_days' => 'nullable|integer|min:7|max:180',
+            'post_service_followup_enabled' => 'nullable|boolean',
+            'post_service_delay_hours' => 'nullable|integer|min:1|max:48',
         ]);
 
         if (array_key_exists('email', $validated)) {
@@ -297,6 +399,12 @@ class SuperAdminController extends Controller
             }
             $tenant->email = $email;
             unset($validated['email']);
+        }
+
+        if (array_key_exists('google_review_url', $validated)) {
+            $validated['google_review_url'] = ! empty($validated['google_review_url'])
+                ? trim((string) $validated['google_review_url'])
+                : null;
         }
 
         if (array_key_exists('slug', $validated) && ! empty($validated['slug'])) {
@@ -312,6 +420,7 @@ class SuperAdminController extends Controller
             'appointments' => fn ($q) => $q->withoutGlobalScopes(),
             'users'
         ]);
+        $tenant->setAttribute('booking_url', $tenant->buildBookingUrl());
 
         return response()->json([
             'success' => true,
@@ -754,6 +863,10 @@ class SuperAdminController extends Controller
                     'whatsapp_status' => $effectiveWhatsappStatus,
                     'raw_whatsapp_status' => $log->whatsapp_status,
                     'whatsapp_error' => $log->whatsapp_error,
+                    'whatsapp_wamid' => $log->whatsapp_wamid,
+                    'delivery_status' => $log->delivery_status,
+                    'delivered_at' => $log->delivered_at ? $log->delivered_at->copy()->setTimezone($tz)->toDateTimeString() : null,
+                    'read_at' => $log->read_at ? $log->read_at->copy()->setTimezone($tz)->toDateTimeString() : null,
                     'mail_sent' => (bool) $log->mail_sent,
                     'notified_at' => $log->notified_at ? $log->notified_at->copy()->setTimezone($tz)->toDateTimeString() : null,
                     'attendance_confirmed_at' => $confirmedAt ? $confirmedAt->copy()->setTimezone($tz)->toDateTimeString() : null,

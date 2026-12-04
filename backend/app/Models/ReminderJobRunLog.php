@@ -23,6 +23,10 @@ class ReminderJobRunLog extends Model
         'start_time',
         'whatsapp_status',
         'whatsapp_error',
+        'whatsapp_wamid',
+        'delivery_status',
+        'delivered_at',
+        'read_at',
         'mail_sent',
         'notified_at',
     ];
@@ -31,6 +35,8 @@ class ReminderJobRunLog extends Model
         'appointment_date' => 'date:Y-m-d',
         'mail_sent' => 'boolean',
         'notified_at' => 'datetime',
+        'delivered_at' => 'datetime',
+        'read_at' => 'datetime',
     ];
 
     public function run(): BelongsTo

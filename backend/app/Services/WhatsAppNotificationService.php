@@ -15,6 +15,7 @@ class WhatsAppNotificationService
     protected array $evolutionConfig;
     protected array $metaConfig;
     protected string $adminPhone;
+    protected ?string $lastMetaMessageId = null;
 
     public function __construct()
     {
@@ -23,6 +24,14 @@ class WhatsAppNotificationService
         $this->evolutionConfig = config('whatsapp.evolution', []);
         $this->metaConfig = config('whatsapp.meta', []);
         $this->adminPhone = config('whatsapp.admin_phone', '573106080402');
+    }
+
+    /**
+     * Retorna el último WAMID devuelto por Meta Cloud API en la instancia actual.
+     */
+    public function getLastMetaMessageId(): ?string
+    {
+        return $this->lastMetaMessageId;
     }
 
     /**
@@ -73,11 +82,68 @@ class WhatsAppNotificationService
     }
 
     /**
+     * Construye una URL absoluta usando el dominio propio del salón si está configurado.
+     */
+    protected function tenantUrl(?Tenant $tenant, string $path = '/'): string
+    {
+        if ($tenant) {
+            return $tenant->buildUrl($path);
+        }
+
+        return url($path);
+    }
+
+    /**
+     * Construye la URL pública del portal de reservas del salón (dominio propio o /s/{slug}).
+     */
+    protected function tenantBookingUrl(?Tenant $tenant): string
+    {
+        if ($tenant) {
+            return $tenant->buildBookingUrl();
+        }
+
+        return url('/');
+    }
+
+    /**
      * 1. Notificación de Cita Creada a la clienta (Usa la plantilla oficial preaprobada confirmacion_cita).
      */
     public function sendBookingCreated(Appointment $appointment): bool
     {
         return $this->sendBookingConfirmation($appointment);
+    }
+
+    /**
+     * Resuelve el teléfono administrativo de un salón (Tenant) específico sin requerir una cita.
+     */
+    public function resolveAdminPhoneForTenant(Tenant $tenant): ?string
+    {
+        if (!empty($tenant->whatsapp_number)) {
+            return $this->sanitizePhoneNumber($tenant->whatsapp_number);
+        }
+
+        if (!empty($tenant->phone)) {
+            return $this->sanitizePhoneNumber($tenant->phone);
+        }
+
+        try {
+            $adminUserPhone = $tenant->users()
+                ->where('role', \App\Enums\UserRole::ADMIN)
+                ->whereNotNull('phone')
+                ->value('phone');
+
+            if (!empty($adminUserPhone)) {
+                return $this->sanitizePhoneNumber($adminUserPhone);
+            }
+        } catch (\Throwable $e) {
+            // Fallback silencioso
+        }
+
+        if (!empty($this->adminPhone)) {
+            return $this->sanitizePhoneNumber($this->adminPhone);
+        }
+
+        return null;
     }
 
     /**
@@ -90,38 +156,220 @@ class WhatsAppNotificationService
             $tenant = $appointment->tenant;
 
             if ($tenant) {
-                // 1. WhatsApp directo configurado en el salón (Tenant)
-                if (!empty($tenant->whatsapp_number)) {
-                    return $this->sanitizePhoneNumber($tenant->whatsapp_number);
-                }
-
-                // 2. Teléfono principal del salón (Tenant)
-                if (!empty($tenant->phone)) {
-                    return $this->sanitizePhoneNumber($tenant->phone);
-                }
-
-                // 3. Teléfono del usuario con rol ADMIN del salón
-                try {
-                    $adminUserPhone = $tenant->users()
-                        ->where('role', \App\Enums\UserRole::ADMIN)
-                        ->whereNotNull('phone')
-                        ->value('phone');
-
-                    if (!empty($adminUserPhone)) {
-                        return $this->sanitizePhoneNumber($adminUserPhone);
-                    }
-                } catch (\Throwable $e) {
-                    // Fallback silencioso
-                }
+                return $this->resolveAdminPhoneForTenant($tenant);
             }
         }
 
-        // 4. Configuración global en .env / config('whatsapp.admin_phone')
+        // Fallback global en .env / config('whatsapp.admin_phone')
         if (!empty($this->adminPhone)) {
             return $this->sanitizePhoneNumber($this->adminPhone);
         }
 
         return null;
+    }
+
+    /**
+     * 8.1 Rescate de apartado temporal expirado (sin comprobante de abono).
+     */
+    public function sendAbandonedHoldRecovery(Appointment $appointment): bool
+    {
+        if (blank($appointment->client_phone)) {
+            return false;
+        }
+
+        $appointment->loadMissing(['tenant', 'service', 'customer']);
+        $salonName = $appointment->tenant?->display_name ?: ($appointment->tenant?->name ?: 'CitaClave');
+        $clientName = $appointment->getNotificationClientName();
+        $serviceName = $appointment->service?->name ?? 'tu servicio';
+        $bookingUrl = $this->tenantBookingUrl($appointment->tenant);
+
+        $message = "⏳ *Tu cupo temporal fue liberado*\n\n"
+            . "Hola {$clientName}, notamos que no alcanzaste a completar el abono para tu cita de *{$serviceName}* en *{$salonName}*.\n\n"
+            . "Si aún deseas reservar tu espacio, puedes elegir horario nuevamente en segundos aquí:\n"
+            . "{$bookingUrl}\n\n"
+            . "¡Te esperamos con gusto!";
+
+        return $this->sendTextMessageSafe($appointment->client_phone, $message, $appointment->tenant);
+    }
+
+    /**
+     * 8.2 Notificación automática de cupo liberado a clienta en Lista de Espera.
+     */
+    public function sendWaitlistSlotAvailable(\App\Models\Waitlist $waitlist, Tenant $tenant, ?string $freedStartTime = null): bool
+    {
+        if (blank($waitlist->client_phone)) {
+            return false;
+        }
+
+        $waitlist->loadMissing('service');
+        $salonName = $tenant->display_name ?: $tenant->name;
+        $serviceName = $waitlist->service?->name ?? 'tu servicio solicitado';
+        $dateFormatted = $waitlist->requested_date
+            ? Carbon::parse($waitlist->requested_date)->locale('es')->isoFormat('dddd D [de] MMMM')
+            : 'la fecha que solicitaste';
+        $timeHint = $freedStartTime ? (' alrededor de las *' . substr($freedStartTime, 0, 5) . '*') : '';
+        $bookingUrl = $this->tenantBookingUrl($tenant);
+
+        $message = "✨ *¡Se liberó un cupo en {$salonName}!*\n\n"
+            . "Hola {$waitlist->client_name}, estuviste en nuestra lista de espera y acaba de abrirse disponibilidad para *{$dateFormatted}*{$timeHint} ({$serviceName}).\n\n"
+            . "👉 *Reserva ahora antes de que alguien más tome el horario:*\n"
+            . "{$bookingUrl}\n\n"
+            . "_Los cupos liberados se asignan por orden de reserva._";
+
+        return $this->sendTextMessageSafe($waitlist->client_phone, $message, $tenant);
+    }
+
+    /**
+     * 8.3 Resumen diario matutino enviado a la administradora del salón.
+     */
+    public function sendAdminDailySummary(Tenant $tenant, array $metrics): bool
+    {
+        $adminPhone = $this->resolveAdminPhoneForTenant($tenant);
+        if (blank($adminPhone)) {
+            return false;
+        }
+
+        $salonName = $tenant->display_name ?: $tenant->name;
+        $dateHuman = $metrics['date_human'] ?? Carbon::today(config('app.timezone', 'America/Bogota'))->locale('es')->isoFormat('dddd D [de] MMMM');
+        $confirmedCount = (int) ($metrics['confirmed_count'] ?? 0);
+        $attendanceConfirmed = (int) ($metrics['attendance_confirmed_count'] ?? 0);
+        $attendancePending = (int) ($metrics['attendance_pending_count'] ?? 0);
+        $pendingVerification = (int) ($metrics['pending_verification_count'] ?? 0);
+        $projectedBalance = number_format((float) ($metrics['projected_balance_due'] ?? 0), 0, ',', '.');
+        $depositsToday = number_format((float) ($metrics['total_deposits_today'] ?? 0), 0, ',', '.');
+        $firstTime = $metrics['first_time'] ?? null;
+        $lastTime = $metrics['last_time'] ?? null;
+        $scheduleRange = ($firstTime && $lastTime) ? "{$firstTime} – {$lastTime}" : 'Sin jornada confirmada';
+        $adminUrl = $this->tenantUrl($tenant, '/admin/calendario');
+
+        $message = "☀️ *Resumen Diario — {$salonName}*\n"
+            . "📅 *{$dateHuman}*\n\n"
+            . "✅ *Citas confirmadas hoy:* {$confirmedCount}\n"
+            . "🕒 *Franja del día:* {$scheduleRange}\n"
+            . "👍 *Asistencia confirmada:* {$attendanceConfirmed} | *Pendientes:* {$attendancePending}\n"
+            . "🧾 *Comprobantes Nequi por revisar:* {$pendingVerification}\n"
+            . "💵 *Abonos asegurados hoy:* \${$depositsToday} COP\n"
+            . "🏷️ *Saldo por recaudar en salón:* \${$projectedBalance} COP\n\n"
+            . "👉 *Abrir agenda del día:*\n"
+            . "{$adminUrl}";
+
+        return $this->sendTextMessageSafe($adminPhone, $message, $tenant);
+    }
+
+    /**
+     * 8.4 Alerta a la administradora listando citas confirmadas del siguiente día que aún no confirman asistencia.
+     */
+    public function sendAdminUnconfirmedAttendanceAlert(Tenant $tenant, string $targetDateHuman, \Illuminate\Support\Collection $unconfirmedAppointments): bool
+    {
+        $adminPhone = $this->resolveAdminPhoneForTenant($tenant);
+        if (blank($adminPhone) || $unconfirmedAppointments->isEmpty()) {
+            return false;
+        }
+
+        $salonName = $tenant->display_name ?: $tenant->name;
+        $count = $unconfirmedAppointments->count();
+        $lines = [];
+
+        foreach ($unconfirmedAppointments->take(10) as $apt) {
+            $time = substr((string) $apt->start_time, 0, 5);
+            $serviceName = $apt->service?->name ?? 'Servicio';
+            $phoneClean = preg_replace('/\D/', '', (string) $apt->client_phone);
+            $waLink = $phoneClean ? "https://wa.me/57{$phoneClean}" : 'Sin WhatsApp';
+            $lines[] = "• *{$time}* — {$apt->client_name} ({$serviceName}) · {$waLink}";
+        }
+
+        $extraNote = $count > 10 ? "\n_...y " . ($count - 10) . " citas más en el panel._\n" : '';
+        $adminUrl = $this->tenantUrl($tenant, '/admin/citas');
+
+        $message = "⚠️ *Seguimiento de Asistencia — {$salonName}*\n\n"
+            . "Para *{$targetDateHuman}* hay *{$count}* " . ($count === 1 ? 'cita confirmada que aún no ha confirmado asistencia' : 'citas confirmadas que aún no han confirmado asistencia') . " tras el recordatorio:\n\n"
+            . implode("\n", $lines) . "\n"
+            . $extraNote . "\n"
+            . "👉 *Gestionar en panel:*\n"
+            . "{$adminUrl}";
+
+        return $this->sendTextMessageSafe($adminPhone, $message, $tenant);
+    }
+
+    /**
+     * 8.5 Reactivación automática de clientas inactivas (Mantenimiento / Retoque CRM).
+     */
+    public function sendCustomerReactivation(\App\Models\Customer $customer, Tenant $tenant, int $daysSinceLastVisit = 30): bool
+    {
+        if (blank($customer->phone)) {
+            return false;
+        }
+
+        $this->lastMetaMessageId = null;
+        $salonName = $tenant->display_name ?: $tenant->name;
+        $nickname = $customer->getNotificationName();
+        $bookingUrl = $this->tenantBookingUrl($tenant);
+        $activeDriver = $this->resolveDriver(null, $tenant);
+
+        if ($activeDriver === 'meta') {
+            $metaCreds = $this->resolveMetaCredentials(null, $tenant);
+            if ($metaCreds['use_templates'] && !empty($metaCreds['phone_number_id']) && !empty($metaCreds['access_token'])) {
+                $effectiveDef = $this->getEffectiveTemplateDefinition('reactivacion_clientas', $tenant);
+                $tplName = $effectiveDef['name'] ?? 'reactivacion_clientas';
+                $lang = $effectiveDef['language'] ?? ($metaCreds['language'] ?: 'es_CO');
+
+                $res = $this->sendTemplateViaMetaWithDetails(
+                    phone: $customer->phone,
+                    templateName: $tplName,
+                    bodyParameters: [$nickname, $salonName, $bookingUrl],
+                    languageCode: $lang,
+                    tenant: $tenant
+                );
+
+                if (!empty($res['success'])) {
+                    return true;
+                }
+            }
+        }
+
+        $message = "✨ *¡Te extrañamos en {$salonName}!*\n\n"
+            . "Hola {$nickname}, ya han pasado más de *{$daysSinceLastVisit} días* desde tu última visita y queremos consentirte de nuevo.\n\n"
+            . "💅 Si ya es momento de tu mantenimiento o retoque, puedes elegir tu horario ideal en segundos aquí:\n"
+            . "{$bookingUrl}\n\n"
+            . "¡Será un gusto volver a verte!";
+
+        return $this->sendTextMessageSafe($customer->phone, $message, $tenant);
+    }
+
+    /**
+     * 8.6 Mensaje post-servicio + Solicitud de reseña en Google Maps (configurable por salón).
+     */
+    public function sendPostServiceFollowUp(Appointment $appointment): bool
+    {
+        if (blank($appointment->client_phone)) {
+            return false;
+        }
+
+        $appointment->loadMissing(['tenant', 'service', 'customer']);
+        $tenant = $appointment->tenant;
+        if (!$tenant) {
+            return false;
+        }
+
+        $this->lastMetaMessageId = null;
+        $salonName = $tenant->display_name ?: $tenant->name;
+        $clientName = $appointment->getNotificationClientName();
+        $serviceName = $appointment->service?->name ?? 'tu tratamiento';
+        $bookingUrl = $this->tenantBookingUrl($tenant);
+        $reviewUrl = trim((string) ($tenant->google_review_url ?? ''));
+
+        $reviewBlock = $reviewUrl !== ''
+            ? "⭐ *¿Nos ayudas con tu opinión?* Tu reseña en Google nos ayuda muchísimo a seguir creciendo:\n{$reviewUrl}\n\n"
+            : '';
+
+        $message = "🤍 *¡Gracias por visitarnos en {$salonName}!*\n\n"
+            . "Hola {$clientName}, esperamos que hayas amado tu *{$serviceName}*.\n\n"
+            . $reviewBlock
+            . "📅 Cuando quieras programar tu próximo retoque o mantenimiento, reserva en 1 clic aquí:\n"
+            . "{$bookingUrl}\n\n"
+            . "¡Gracias por tu confianza!";
+
+        return $this->sendTextMessageSafe($appointment->client_phone, $message, $tenant);
     }
 
     /**
@@ -146,7 +394,7 @@ class WhatsAppNotificationService
         $totalFormatted = number_format($appointment->total_amount, 0, ',', '.');
         $depositFormatted = number_format($appointment->deposit_amount, 0, ',', '.');
         $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
-        $adminUrl = url("/admin/appointments");
+        $adminUrl = $this->tenantUrl($appointment->tenant, '/admin/citas');
 
         // Estado descriptivo de la cita
         $statusText = match ($appointment->status) {
@@ -204,7 +452,7 @@ class WhatsAppNotificationService
         }
 
         $appointment->loadMissing(['tenant', 'service', 'customer']);
-        $salonName = $appointment->tenant?->name ?: 'Estudio Paola Aguilera';
+        $salonName = $appointment->tenant?->name ?: 'CitaClave';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
@@ -212,7 +460,7 @@ class WhatsAppNotificationService
         $startTime = substr($appointment->start_time, 0, 5);
         $depositFormatted = number_format($appointment->deposit_amount, 0, ',', '.');
         $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
-        $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointment->appointment_number}");
 
         $message = "🌸 *¡Abono Verificado y Cita Confirmada!* Hola {$clientName},\n\n"
             . "¡Buenas noticias! Hemos validado con éxito tu abono de *\${$depositFormatted} COP* para tu cita de *{$serviceName}*.\n\n"
@@ -253,7 +501,7 @@ class WhatsAppNotificationService
         $appointment->loadMissing(['tenant', 'service', 'customer']);
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
-        $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointment->appointment_number}");
 
         $message = "⚠️ *Novedad con tu Comprobante de Abono* Hola {$clientName},\n\n"
             . "Revisamos tu solicitud de cita para *{$serviceName}*, pero no pudimos validar el comprobante de transferencia.\n\n"
@@ -291,7 +539,7 @@ class WhatsAppNotificationService
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
-        $bookingUrl = url("/");
+        $bookingUrl = $this->tenantBookingUrl($appointment->tenant);
 
         $reasonText = $reason ?: 'Cancelada por administración';
         $message = "🚫 *Cita Cancelada* Hola {$clientName},\n\n"
@@ -332,7 +580,7 @@ class WhatsAppNotificationService
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
-        $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointment->appointment_number}");
 
         $message = "🗓️ *¡Cita Reagendada con Éxito!* Hola {$clientName},\n\n"
             . "Hemos reprogramado tu cita para *{$serviceName}*:\n\n"
@@ -373,15 +621,15 @@ class WhatsAppNotificationService
         }
 
         $appointment->loadMissing(['tenant', 'service', 'customer']);
-        $salonName = $appointment->tenant?->name ?: 'Paola Aguilera Belleza & Estética';
+        $salonName = $appointment->tenant?->name ?: 'CitaClave';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
         $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
-        $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
-        $portalUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
+        $confirmationUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
+        $portalUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointment->appointment_number}");
 
         $appointmentDate = Carbon::parse($appointment->appointment_date);
         $isTomorrow = $appointmentDate->isTomorrow();
@@ -446,7 +694,7 @@ class WhatsAppNotificationService
             return false;
         }
 
-        $salonName = $appointment->tenant?->name ?: 'La Belle Nails Bogotá • Paola Aguilera';
+        $salonName = $appointment->tenant?->name ?: 'CitaClave';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $salonLocation = "{$salonName} ({$salonCity})";
         $clientName = $appointment->getNotificationClientName();
@@ -454,7 +702,7 @@ class WhatsAppNotificationService
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
-        $voucherUrl = url("/reserva/confirmacion/{$appointmentNumber}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointmentNumber}");
 
         $message = "🌸 *¡Reserva Confirmada!* Hola {$clientName},\n\n"
             . "Tu cita para *{$serviceName}* ha sido confirmada exitosamente:\n\n"
@@ -489,14 +737,14 @@ class WhatsAppNotificationService
     public function sendAttendanceConfirmedNotification(Appointment $appointment): bool
     {
         $appointment->loadMissing(['tenant', 'service', 'customer']);
-        $salonName = $appointment->tenant?->name ?: 'La Belle Nails Bogotá • Paola Aguilera';
+        $salonName = $appointment->tenant?->name ?: 'CitaClave';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $salonLocation = "{$salonName} ({$salonCity})";
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = substr($appointment->start_time, 0, 5);
-        $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$appointment->appointment_number}");
 
         $sentClient = false;
         if (!blank($appointment->client_phone)) {
@@ -542,6 +790,8 @@ class WhatsAppNotificationService
         array $templateParams = [],
         array $extraContext = []
     ): bool {
+        $this->lastMetaMessageId = null;
+
         if (!$this->enabled) {
             Log::info("[WhatsApp Disabled] Mensaje no enviado a {$phone}: {$message}");
             return true;
@@ -607,12 +857,12 @@ class WhatsAppNotificationService
                 // Estrategia 2: Fallback oficial a confirmacion_cita / reserva_confirmada SOLO para eventos de confirmación de reserva.
                 // Evita que eventos como attendance_confirmed, reminder_24h o appointment_cancelled envíen por error "¡Reserva Confirmada!".
                 if (in_array($templateKey, ['booking_created', 'booking_confirmed', 'deposit_approved'], true)) {
-                    $appointment->loadMissing(['service', 'customer']);
+                    $appointment->loadMissing(['service', 'customer', 'tenant']);
                     $apptNum = (string) ($appointment->appointment_number ?? $appointment->id);
                     $clientName = $appointment->getNotificationClientName();
                     $serviceName = $appointment->service?->name ?? 'Servicio';
                     $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM') . ' a las ' . substr((string) $appointment->start_time, 0, 5);
-                    $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
+                    $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$apptNum}");
 
                     $fallbackParams = [
                         $clientName,
@@ -933,6 +1183,7 @@ class WhatsAppNotificationService
 
             if ($response->successful()) {
                 $wamid = $json['messages'][0]['id'] ?? 'OK';
+                $this->lastMetaMessageId = is_string($wamid) && $wamid !== 'OK' ? $wamid : null;
                 Log::info("[WhatsApp Meta] Mensaje de texto enviado a +{$sanitizedPhone} (wamid: {$wamid}).");
                 return [
                     'success' => true,
@@ -1058,6 +1309,7 @@ class WhatsAppNotificationService
 
             if ($response->successful()) {
                 $wamid = $json['messages'][0]['id'] ?? 'OK';
+                $this->lastMetaMessageId = is_string($wamid) && $wamid !== 'OK' ? $wamid : null;
                 Log::info("[WhatsApp Meta] Plantilla '{$templateName}' ({$lang}) enviada a +{$sanitizedPhone} (wamid: {$wamid}).");
                 return [
                     'success' => true,
@@ -1102,6 +1354,9 @@ class WhatsAppNotificationService
                 Log::info("[WhatsApp Meta] Auto-adaptando parámetros para '{$templateName}' (enviados: {$actualCount}, esperados por Meta: {$expectedCount})...");
 
                 $adapted = $bodyParameters;
+                $defaultPortalUrl = $this->tenantBookingUrl($tenant);
+                $defaultSalonName = $tenant?->name ?: 'CitaClave';
+
                 if ($expectedCount === 5 && count($adapted) === 7) {
                     // Si Meta aún tiene la versión de 5 parámetros aprobada
                     $adapted = [
@@ -1109,7 +1364,7 @@ class WhatsAppNotificationService
                         'Cita',
                         $bodyParameters[1] ?? 'Servicio',
                         ($bodyParameters[3] ?? '') . ' a las ' . ($bodyParameters[4] ?? ''),
-                        $bodyParameters[6] ?? url('/'),
+                        $bodyParameters[6] ?? $defaultPortalUrl,
                     ];
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
                 } elseif ($expectedCount === 7 && count($adapted) === 5) {
@@ -1120,8 +1375,8 @@ class WhatsAppNotificationService
                         $bodyParameters[2] ?? 'Servicio',
                         $bodyParameters[3] ?? 'Hoy',
                         '09:00',
-                        'La Belle Nails Bogotá • Paola Aguilera',
-                        $bodyParameters[4] ?? url('/'),
+                        $defaultSalonName,
+                        $bodyParameters[4] ?? $defaultPortalUrl,
                     ];
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
                 } elseif ($templateName === 'cita_recibida' && $expectedCount === 5 && count($adapted) === 6) {
@@ -1131,7 +1386,7 @@ class WhatsAppNotificationService
                         $bodyParameters[1] ?? 'Servicio',
                         ($bodyParameters[2] ?? '') . ' a las ' . ($bodyParameters[3] ?? ''),
                         $bodyParameters[4] ?? '$0 COP',
-                        $bodyParameters[5] ?? url('/'),
+                        $bodyParameters[5] ?? $defaultPortalUrl,
                     ];
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
                 } elseif ($templateName === 'cita_recibida' && $expectedCount === 6 && count($adapted) === 5) {
@@ -1142,7 +1397,7 @@ class WhatsAppNotificationService
                         $bodyParameters[2] ?? 'Fecha',
                         '09:00',
                         $bodyParameters[3] ?? '$0 COP',
-                        $bodyParameters[4] ?? url('/'),
+                        $bodyParameters[4] ?? $defaultPortalUrl,
                     ];
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
                 } elseif ($expectedCount === 5 && count($adapted) === 4) {
@@ -1708,7 +1963,7 @@ class WhatsAppNotificationService
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
         $timeFormatted = substr((string) $appointment->start_time, 0, 5);
         $dateTime = "{$dateFormatted} a las {$timeFormatted}";
-        $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
+        $voucherUrl = $this->tenantUrl($appointment->tenant, "/reserva/confirmacion/{$apptNum}");
         $deposit = number_format((float) ($appointment->deposit_amount ?? 0), 0, ',', '.');
         $price = number_format((float) ($appointment->service?->price ?? 0), 0, ',', '.');
         $remaining = number_format(max(0, (float) ($appointment->service?->price ?? 0) - (float) ($appointment->deposit_amount ?? 0)), 0, ',', '.');
@@ -1717,12 +1972,12 @@ class WhatsAppNotificationService
         $reason = $extraContext['reason'] ?? $appointment->cancellation_reason ?? 'Cancelación de cita';
         $prevDate = $extraContext['previous_date'] ?? '';
 
-        $salonName = $appointment->tenant?->name ?: 'La Belle Nails Bogotá • Paola Aguilera';
+        $salonName = $appointment->tenant?->name ?: 'CitaClave';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $salonLocation = "{$salonName} ({$salonCity})";
 
         $confirmationUrl = $extraContext['confirmation_url']
-            ?? url("/reserva/confirmar/{$apptNum}?token=" . $appointment->generateSecurityToken());
+            ?? $this->tenantUrl($appointment->tenant, "/reserva/confirmar/{$apptNum}?token=" . $appointment->generateSecurityToken());
 
         $dict = [
             'apodo' => $clientName,
@@ -1739,12 +1994,12 @@ class WhatsAppNotificationService
             'saldo_restante' => "\${$remaining} COP",
             'link_comprobante' => $voucherUrl,
             'link_confirmacion' => $confirmationUrl,
-            'link_portal' => url('/'),
+            'link_portal' => $this->tenantBookingUrl($appointment->tenant),
             'motivo' => $reason,
             'horario_previo' => $prevDate,
             'telefono_cliente' => $clientPhone,
             'telefono_salon' => $salonPhone,
-            'link_admin' => url('/admin/appointments'),
+            'link_admin' => $this->tenantUrl($appointment->tenant, '/admin/citas'),
         ];
 
         $canonicalKey = $this->resolveTemplateKey($templateKey);

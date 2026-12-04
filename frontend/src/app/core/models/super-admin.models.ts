@@ -63,10 +63,24 @@ export interface SuperTenant {
   subscription_status?: 'active' | 'trial' | 'suspended' | 'cancelled' | string | null;
   max_appointments_per_month?: number | null;
   is_active: boolean;
+  google_review_url?: string | null;
+  reactivation_enabled?: boolean;
+  reactivation_days?: number;
+  post_service_followup_enabled?: boolean;
+  post_service_delay_hours?: number;
+  booking_url?: string | null;
   appointments_count?: number;
   users_count?: number;
   whatsapp_configured?: boolean;
   created_at?: string;
+}
+
+export interface CreateTenantPayload extends Partial<SuperTenant> {
+  provision_default_schedule?: boolean;
+  admin_name?: string;
+  admin_email?: string;
+  admin_password?: string;
+  admin_phone?: string;
 }
 
 export interface SuperUser {

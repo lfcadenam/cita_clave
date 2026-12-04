@@ -162,10 +162,12 @@ class SendAppointmentRemindersCommand extends Command
                 $waSent = false;
                 $waStatus = 'missing_phone';
                 $waError = null;
+                $waWamid = null;
 
                 if (!empty($appointment->client_phone)) {
                     try {
                         $waSent = $this->whatsAppService->sendReminder24h($appointment);
+                        $waWamid = $this->whatsAppService->getLastMetaMessageId();
                         $waStatus = $waSent ? 'sent' : 'failed';
                         if (!$waSent) {
                             $waError = 'Fallo al entregar mensaje vía WhatsApp';
@@ -184,6 +186,9 @@ class SendAppointmentRemindersCommand extends Command
                     'reminder_whatsapp_status' => $waStatus,
                     'reminder_whatsapp_error' => $waError,
                 ];
+                if ($waWamid && Schema::hasColumn('appointments', 'reminder_whatsapp_wamid')) {
+                    $updatePayload['reminder_whatsapp_wamid'] = $waWamid;
+                }
 
                 if ($mailSent || $waSent) {
                     $sentCount++;
@@ -206,7 +211,7 @@ class SendAppointmentRemindersCommand extends Command
                         ? $appointment->appointment_date->toDateString()
                         : ($appointment->appointment_date ? (string) $appointment->appointment_date : null);
 
-                    ReminderJobRunLog::create([
+                    $logPayload = [
                         'reminder_job_run_id' => $jobRun->id,
                         'appointment_id' => $appointment->id,
                         'tenant_id' => $appointment->tenant_id,
@@ -222,7 +227,14 @@ class SendAppointmentRemindersCommand extends Command
                         'whatsapp_error' => $waError ? mb_substr($waError, 0, 250) : null,
                         'mail_sent' => $mailSent,
                         'notified_at' => $processedAt,
-                    ]);
+                    ];
+
+                    if (Schema::hasColumn('reminder_job_run_logs', 'whatsapp_wamid')) {
+                        $logPayload['whatsapp_wamid'] = $waWamid;
+                        $logPayload['delivery_status'] = $waSent ? 'sent' : ($waStatus === 'failed' ? 'failed' : null);
+                    }
+
+                    ReminderJobRunLog::create($logPayload);
                 }
             }
 

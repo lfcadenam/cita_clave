@@ -61,9 +61,9 @@ class IdentifyTenantMiddleware
                 }
             }
 
-            // 5. Fallback inteligente: Salón activo más reciente o principal
+            // 5. Fallback inteligente: Salón principal más antiguo (evita que nuevos salones secuestren el tráfico por defecto)
             if (! $tenant) {
-                $tenant = Tenant::where('is_active', true)->latest('id')->first()
+                $tenant = Tenant::where('is_active', true)->oldest('id')->first()
                     ?: Tenant::where('is_active', true)->first();
             }
 

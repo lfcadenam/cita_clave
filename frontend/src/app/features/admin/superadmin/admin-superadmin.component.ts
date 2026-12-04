@@ -125,7 +125,17 @@ export class AdminSuperAdminComponent implements OnInit {
       plan_name: 'Pro Salon',
       subscription_status: 'active',
       max_appointments_per_month: 500,
-      is_active: true
+      is_active: true,
+      google_review_url: '',
+      reactivation_enabled: false,
+      reactivation_days: 30,
+      post_service_followup_enabled: false,
+      post_service_delay_hours: 2,
+      provision_default_schedule: true,
+      admin_name: '',
+      admin_email: '',
+      admin_password: '',
+      admin_phone: ''
     };
   }
 
@@ -301,7 +311,17 @@ export class AdminSuperAdminComponent implements OnInit {
       plan_name: tenant.plan_name || 'Pro Salon',
       subscription_status: tenant.subscription_status || 'active',
       max_appointments_per_month: tenant.max_appointments_per_month ?? 500,
-      is_active: tenant.is_active ?? true
+      is_active: tenant.is_active ?? true,
+      google_review_url: tenant.google_review_url || '',
+      reactivation_enabled: Boolean(tenant.reactivation_enabled ?? false),
+      reactivation_days: tenant.reactivation_days ?? 30,
+      post_service_followup_enabled: Boolean(tenant.post_service_followup_enabled ?? false),
+      post_service_delay_hours: tenant.post_service_delay_hours ?? 2,
+      provision_default_schedule: false,
+      admin_name: '',
+      admin_email: '',
+      admin_password: '',
+      admin_phone: ''
     };
     this.showBoldSecret.set(false);
     this.showMetaToken.set(false);
@@ -314,10 +334,28 @@ export class AdminSuperAdminComponent implements OnInit {
       return;
     }
 
+    if (!this.editingTenant()) {
+      const hasAdminEmail = !!this.tenantForm.admin_email?.trim();
+      const hasAdminPass = !!this.tenantForm.admin_password?.trim();
+      if (hasAdminEmail !== hasAdminPass) {
+        this.nuvexNotify.warning('Datos de administrador incompletos', 'Para crear el administrador inicial ingresa correo y contraseña (mínimo 8 caracteres), o deja ambos vacíos.');
+        return;
+      }
+      if (hasAdminPass && this.tenantForm.admin_password.trim().length < 8) {
+        this.nuvexNotify.warning('Contraseña muy corta', 'La contraseña del administrador inicial debe tener al menos 8 caracteres.');
+        return;
+      }
+    }
+
     this.isSavingTenant.set(true);
 
     if (this.editingTenant()) {
-      this.superAdminService.updateTenant(this.editingTenant()!.id, this.tenantForm).subscribe({
+      const { provision_default_schedule, admin_name, admin_email, admin_password, admin_phone, ...rawUpdatePayload } = this.tenantForm;
+      const updatePayload: Partial<SuperTenant> = {
+        ...rawUpdatePayload,
+        google_review_url: rawUpdatePayload.google_review_url?.trim() || null
+      };
+      this.superAdminService.updateTenant(this.editingTenant()!.id, updatePayload).subscribe({
         next: () => {
           this.isSavingTenant.set(false);
           this.showTenantModal.set(false);
@@ -333,19 +371,63 @@ export class AdminSuperAdminComponent implements OnInit {
       return;
     }
 
-    this.superAdminService.createTenant(this.tenantForm).subscribe({
+    const createPayload: any = {
+      ...this.tenantForm,
+      google_review_url: this.tenantForm.google_review_url?.trim() || null
+    };
+    if (!createPayload.admin_email?.trim()) {
+      delete createPayload.admin_name;
+      delete createPayload.admin_email;
+      delete createPayload.admin_password;
+      delete createPayload.admin_phone;
+    }
+
+    this.superAdminService.createTenant(createPayload).subscribe({
       next: () => {
         this.isSavingTenant.set(false);
         this.showTenantModal.set(false);
         this.editingTenant.set(null);
         this.loadSuperAdminData();
-        this.nuvexNotify.success('Salón registrado', 'El nuevo salón inquilino ha sido configurado en Nuvex.');
+        this.nuvexNotify.success(
+          'Salón registrado',
+          createPayload.admin_email
+            ? 'Salón, horarios base y usuario administrador configurados en Nuvex.'
+            : 'El nuevo salón inquilino y sus horarios base han sido configurados en Nuvex.'
+        );
       },
       error: (err) => {
         this.isSavingTenant.set(false);
         this.nuvexNotify.error('Error', err?.error?.message || 'No fue posible crear el salón.');
       }
     });
+  }
+
+  getTenantBookingUrl(tenant: SuperTenant): string {
+    if (tenant.booking_url) {
+      return tenant.booking_url;
+    }
+    const rawDomain = (tenant.domain || '').trim();
+    if (rawDomain) {
+      return /^https?:\/\//i.test(rawDomain) ? rawDomain : `https://${rawDomain}`;
+    }
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return tenant.slug ? `${origin}/s/${tenant.slug}` : origin;
+  }
+
+  copyTenantBookingUrl(tenant: SuperTenant): void {
+    const url = this.getTenantBookingUrl(tenant);
+    if (!url) {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(() => {
+        this.nuvexNotify.success('Enlace copiado', `Portal de ${tenant.name}: ${url}`);
+      }).catch(() => {
+        this.nuvexNotify.info('Enlace del salón', url);
+      });
+    } else {
+      this.nuvexNotify.info('Enlace del salón', url);
+    }
   }
 
   toggleTenantStatus(tenant: SuperTenant): void {

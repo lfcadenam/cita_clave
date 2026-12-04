@@ -24,6 +24,7 @@ class Customer extends Model
         'is_active',
         'notes',
         'registered_at',
+        'last_reactivation_sent_at',
     ];
 
     protected function casts(): array
@@ -32,6 +33,7 @@ class Customer extends Model
             'is_legacy' => 'boolean',
             'is_active' => 'boolean',
             'registered_at' => 'datetime',
+            'last_reactivation_sent_at' => 'datetime',
         ];
     }
 

@@ -157,6 +157,7 @@ Route::prefix('v1')->group(function () {
         // Lista de Espera
         Route::get('/waitlist', [WaitlistAdminController::class, 'index']);
         Route::patch('/waitlist/{id}/status', [WaitlistAdminController::class, 'updateStatus']);
+        Route::post('/waitlist/{id}/notify', [WaitlistAdminController::class, 'notify']);
         Route::delete('/waitlist/{id}', [WaitlistAdminController::class, 'destroy']);
 
         // Canal WhatsApp (Meta Cloud API)

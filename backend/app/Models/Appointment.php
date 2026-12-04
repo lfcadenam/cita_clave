@@ -23,6 +23,7 @@ class Appointment extends Model
     public bool $skipObserverClientWhatsApp = false;
     public bool $skipObserverConfirmWhatsApp = false;
     public bool $skipObserverCancelWhatsApp = false;
+    public bool $skipObserverWaitlistNotify = false;
 
     public function setAttribute($key, $value)
     {
@@ -31,6 +32,7 @@ class Appointment extends Model
             'skipObserverRescheduleWhatsApp',
             'skipObserverConfirmWhatsApp',
             'skipObserverCancelWhatsApp',
+            'skipObserverWaitlistNotify',
         ], true)) {
             $this->{$key} = (bool) $value;
             return $this;
@@ -45,7 +47,8 @@ class Appointment extends Model
             $this->attributes['skipObserverClientWhatsApp'],
             $this->attributes['skipObserverRescheduleWhatsApp'],
             $this->attributes['skipObserverConfirmWhatsApp'],
-            $this->attributes['skipObserverCancelWhatsApp']
+            $this->attributes['skipObserverCancelWhatsApp'],
+            $this->attributes['skipObserverWaitlistNotify']
         );
 
         return parent::save($options);
@@ -76,7 +79,9 @@ class Appointment extends Model
         'reminder_24h_sent_at',
         'reminder_whatsapp_status',
         'reminder_whatsapp_error',
+        'reminder_whatsapp_wamid',
         'attendance_confirmed_at',
+        'post_service_sent_at',
         'payment_gateway_reference',
         'payment_gateway_payload',
         'cancellation_reason',
@@ -99,6 +104,7 @@ class Appointment extends Model
             'verified_at' => 'datetime',
             'reminder_24h_sent_at' => 'datetime',
             'attendance_confirmed_at' => 'datetime',
+            'post_service_sent_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'payment_gateway_payload' => 'array',
         ];

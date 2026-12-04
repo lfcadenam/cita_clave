@@ -32,8 +32,9 @@ class AppointmentBookedAdminMail extends Mailable
         $tenant = $this->appointment->tenant;
         $service = $this->appointment->service;
 
-        $slug = $tenant?->slug ?? 'paola-aguilera';
-        $adminPanelUrl = url("/admin/{$slug}/appointments");
+        $adminPanelUrl = $tenant
+            ? $tenant->buildUrl('/admin/citas')
+            : url('/admin/citas');
         
         $clientPhoneClean = preg_replace('/\D/', '', (string) $this->appointment->client_phone);
         $clientWhatsappMsg = urlencode("Hola {$this->appointment->client_name}, te escribo de {$tenant?->displayName} respecto a tu cita #{$this->appointment->appointment_number}.");

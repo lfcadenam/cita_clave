@@ -59,8 +59,9 @@ class AppointmentReminder24hClientMail extends Mailable
         $confirmMsg = rawurlencode($confirmText);
         $confirmWhatsappUrl = "https://wa.me/{$waPhone}?text={$confirmMsg}";
 
-        $voucherUrl = url('/citas/' . $this->appointment->appointment_number);
-        $calendarIcsUrl = url('/citas/' . $this->appointment->appointment_number . '/calendar');
+        $voucherPath = '/citas/' . $this->appointment->appointment_number;
+        $voucherUrl = $tenant ? $tenant->buildUrl($voucherPath) : url($voucherPath);
+        $calendarIcsUrl = $tenant ? $tenant->buildUrl($voucherPath . '/calendar') : url($voucherPath . '/calendar');
 
         return new Content(
             view: 'emails.appointments.reminder-24h-client',

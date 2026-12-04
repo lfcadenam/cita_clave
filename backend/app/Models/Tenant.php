@@ -28,6 +28,7 @@ class Tenant extends Model implements HasCurrentTenantLabel
         'address',
         'city',
         'specialties',
+        'google_review_url',
         'schedule_summary',
         'logo_path',
         'primary_color',
@@ -41,6 +42,10 @@ class Tenant extends Model implements HasCurrentTenantLabel
         'plan_name',
         'max_appointments_per_month',
         'is_active',
+        'reactivation_enabled',
+        'reactivation_days',
+        'post_service_followup_enabled',
+        'post_service_delay_hours',
     ];
 
     protected function casts(): array
@@ -48,6 +53,10 @@ class Tenant extends Model implements HasCurrentTenantLabel
         return [
             'is_active' => 'boolean',
             'max_appointments_per_month' => 'integer',
+            'reactivation_enabled' => 'boolean',
+            'reactivation_days' => 'integer',
+            'post_service_followup_enabled' => 'boolean',
+            'post_service_delay_hours' => 'integer',
         ];
     }
 
@@ -125,6 +134,49 @@ class Tenant extends Model implements HasCurrentTenantLabel
         $token = $this->meta_access_token ?: config('whatsapp.meta.access_token');
 
         return ! empty($phoneId) && ! empty($token);
+    }
+
+    /**
+     * Retorna la URL base del salón priorizando su dominio propio configurado.
+     */
+    public function getBaseUrl(): string
+    {
+        $rawDomain = trim((string) $this->domain);
+        if ($rawDomain !== '') {
+            $normalized = preg_match('#^https?://#i', $rawDomain)
+                ? $rawDomain
+                : 'https://' . ltrim($rawDomain, '/');
+
+            return rtrim($normalized, '/');
+        }
+
+        return rtrim((string) config('app.url', url('/')), '/');
+    }
+
+    /**
+     * Construye una URL absoluta bajo el dominio del salón (o URL base de la plataforma).
+     */
+    public function buildUrl(string $path = '/'): string
+    {
+        $base = $this->getBaseUrl();
+        $cleanPath = '/' . ltrim($path, '/');
+
+        return $cleanPath === '/' ? $base . '/' : $base . $cleanPath;
+    }
+
+    /**
+     * Construye la URL pública del portal de reservas del salón.
+     * Si no tiene dominio propio asignado, usa la ruta instantánea /s/{slug}.
+     */
+    public function buildBookingUrl(): string
+    {
+        if (trim((string) $this->domain) !== '') {
+            return $this->getBaseUrl() . '/';
+        }
+
+        $base = rtrim((string) config('app.url', url('/')), '/');
+
+        return ! empty($this->slug) ? "{$base}/s/{$this->slug}" : "{$base}/";
     }
 }
 
