@@ -179,8 +179,7 @@
                         . "👤 *Clienta:* {$appointment->client_name}\n"
                         . "💅 *Servicio:* {$serviceLabel}\n"
                         . "📅 *Fecha:* {$dateLabel}\n"
-                        . "⏰ *Hora:* {$timeLabel}\n"
-                        . "🔖 *Cita:* #{$appointment->appointment_number}\n\n"
+                        . "⏰ *Hora:* {$timeLabel}\n"                        
                         . "🫶🏻¡Nos vemos puntualmente!🫶🏻";
                     $waMsg = rawurlencode($waText);
                 @endphp
