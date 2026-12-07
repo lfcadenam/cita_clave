@@ -230,10 +230,19 @@ class LaBelleServicesSeeder extends Seeder
                 );
             }
 
-            // Eliminar del tenant cualquier servicio anterior que no pertenezca al catálogo oficial
-            Service::where('tenant_id', $tenant->id)
+            // Retirar del catálogo cualquier servicio anterior que no pertenezca al catálogo oficial.
+            // Si ya tiene citas registradas, únicamente se desactiva para no perder citas históricas o futuras.
+            $obsoleteServices = Service::where('tenant_id', $tenant->id)
                 ->whereNotIn('slug', $validSlugs)
-                ->delete();
+                ->get();
+
+            foreach ($obsoleteServices as $obsolete) {
+                if ($obsolete->appointments()->withoutGlobalScopes()->exists()) {
+                    $obsolete->update(['is_active' => false]);
+                } else {
+                    $obsolete->delete();
+                }
+            }
         }
     }
 }

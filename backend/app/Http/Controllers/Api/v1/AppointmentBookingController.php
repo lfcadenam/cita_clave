@@ -114,7 +114,7 @@ class AppointmentBookingController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($service, $date, $startTime, $validated) {
+        $txResult = DB::transaction(function () use ($service, $date, $startTime, $validated) {
             // Lock and verify slot is available
             $isAvailable = $this->availabilityService->isSlotAvailable($service, $date, $startTime);
 
@@ -129,14 +129,14 @@ class AppointmentBookingController extends Controller
                 ->addMinutes($service->duration_minutes)
                 ->format('H:i:s');
 
-            if (Appointment::hasConflict($date, $startTime, $endTime)) {
+            if (Appointment::hasConflict($date, $startTime, $endTime, lockForUpdate: true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'El horario seleccionado ya se encuentra ocupado por otra cita. Por favor elige otro horario.',
                 ], 422);
             }
 
-            $appointment = Appointment::create([
+            $appointment = new Appointment([
                 'service_id' => $service->id,
                 'client_name' => $validated['client_name'],
                 'client_phone' => $validated['client_phone'],
@@ -151,27 +151,39 @@ class AppointmentBookingController extends Controller
                 'payment_method' => PaymentMethod::NEQUI_TRANSFER,
                 'status' => AppointmentStatus::PENDING_DEPOSIT,
             ]);
+            $appointment->skipObserverAdminWhatsApp = true;
+            $appointment->skipObserverClientWhatsApp = true;
+            $appointment->save();
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Cupo apartado temporalmente por 15 minutos.',
-                'data' => [
-                    'appointment_id' => $appointment->id,
-                    'appointment_number' => $appointment->appointment_number,
-                    'expires_at' => $appointment->created_at->addMinutes(15)->toIso8601String(),
-                    'service' => [
-                        'name' => $service->name,
-                        'duration_minutes' => $service->duration_minutes,
-                        'total_amount' => (float) $appointment->total_amount,
-                        'deposit_amount' => (float) $appointment->deposit_amount,
-                    ],
-                    'date' => $appointment->appointment_date->toDateString(),
-                    'booking_date' => $appointment->appointment_date->toDateString(),
-                    'start_time' => substr($appointment->start_time, 0, 5),
-                    'end_time' => substr($appointment->end_time, 0, 5),
-                ],
-            ], 201);
+            return $appointment;
         });
+
+        if ($txResult instanceof JsonResponse) {
+            return $txResult;
+        }
+
+        /** @var Appointment $appointment */
+        $appointment = $txResult;
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cupo apartado temporalmente por 15 minutos.',
+            'data' => [
+                'appointment_id' => $appointment->id,
+                'appointment_number' => $appointment->appointment_number,
+                'expires_at' => $appointment->created_at->addMinutes(15)->toIso8601String(),
+                'service' => [
+                    'name' => $service->name,
+                    'duration_minutes' => $service->duration_minutes,
+                    'total_amount' => (float) $appointment->total_amount,
+                    'deposit_amount' => (float) $appointment->deposit_amount,
+                ],
+                'date' => $appointment->appointment_date->toDateString(),
+                'booking_date' => $appointment->appointment_date->toDateString(),
+                'start_time' => substr($appointment->start_time, 0, 5),
+                'end_time' => substr($appointment->end_time, 0, 5),
+            ],
+        ], 201);
     }
 
     /**
@@ -223,12 +235,14 @@ class AppointmentBookingController extends Controller
             ], 422);
         }
 
-        return DB::transaction(function () use ($request, $validated) {
+        $txResult = DB::transaction(function () use ($request, $validated) {
             $appointment = null;
 
             if (! empty($validated['appointment_id'])) {
                 $appointment = Appointment::lockForUpdate()->find($validated['appointment_id']);
             }
+
+            $wasNew = ! $appointment;
 
             if (! $appointment) {
                 $service = Service::findOrFail($validated['service_id']);
@@ -248,7 +262,7 @@ class AppointmentBookingController extends Controller
                     ->addMinutes($service->duration_minutes)
                     ->format('H:i:s');
 
-                if (Appointment::hasConflict($date, $startTime, $endTime)) {
+                if (Appointment::hasConflict($date, $startTime, $endTime, lockForUpdate: true)) {
                     return response()->json([
                         'success' => false,
                         'message' => 'El horario seleccionado ya se encuentra ocupado por otra cita.',
@@ -269,7 +283,7 @@ class AppointmentBookingController extends Controller
                     'balance_due' => $service->base_price,
                 ]);
             } else {
-                if (Appointment::hasConflict($appointment->appointment_date, $appointment->start_time, $appointment->end_time, $appointment->id)) {
+                if (Appointment::hasConflict($appointment->appointment_date, $appointment->start_time, $appointment->end_time, $appointment->id, lockForUpdate: true)) {
                     return response()->json([
                         'success' => false,
                         'message' => 'El horario seleccionado ya no se encuentra disponible o fue ocupado por otra persona.',
@@ -301,40 +315,61 @@ class AppointmentBookingController extends Controller
                 $appointment->status = AppointmentStatus::PENDING_DEPOSIT;
             }
 
+            // Diferir notificaciones de WhatsApp para dispararlas solo tras el COMMIT confirmado
             $appointment->skipObserverClientWhatsApp = true;
+            $appointment->skipObserverAdminWhatsApp = true;
             $appointment->save();
 
-            // Disparar notificación por WhatsApp a la clienta con la plantilla según el estado.
-            try {
-                $this->whatsAppService->sendBookingConfirmation($appointment);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("No se pudo enviar notificación de WhatsApp a la clienta al agendar cita #{$appointment->appointment_number}: " . $e->getMessage());
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => $appointment->status === AppointmentStatus::CONFIRMED
-                    ? '¡Tu cita ha sido confirmada con éxito! Como clienta habitual de La Belle Nails, pagarás el valor total directamente en el salón el día de tu turno.'
-                    : ($appointment->status === AppointmentStatus::PENDING_VERIFICATION
-                        ? '¡Tu cita ha sido apartada con éxito! Paola validará tu transferencia y te confirmará en breve.'
-                        : 'Cita registrada. Procede con el pago en línea.'),
-                'data' => [
-                    'appointment_number' => $appointment->appointment_number,
-                    'status' => $appointment->status->value,
-                    'status_label' => $appointment->status->label(),
-                    'client_name' => $appointment->client_name,
-                    'service_name' => $appointment->service->name,
-                    'date' => $appointment->appointment_date->toDateString(),
-                    'booking_date' => $appointment->appointment_date->toDateString(),
-                    'start_time' => substr($appointment->start_time, 0, 5),
-                    'end_time' => substr($appointment->end_time, 0, 5),
-                    'total_amount' => (float) $appointment->total_amount,
-                    'deposit_amount' => (float) $appointment->deposit_amount,
-                    'balance_due' => (float) $appointment->balance_due,
-                    'receipt_url' => $appointment->deposit_proof_image ? asset('storage/' . $appointment->deposit_proof_image) : null,
-                ],
-            ], 200);
+            return [
+                'appointment' => $appointment,
+                'was_new' => $wasNew,
+            ];
         });
+
+        if ($txResult instanceof JsonResponse) {
+            return $txResult;
+        }
+
+        /** @var Appointment $appointment */
+        $appointment = $txResult['appointment'];
+        $appointment->loadMissing('service');
+
+        // Disparar notificaciones de WhatsApp únicamente después de confirmar el COMMIT en BD
+        try {
+            $this->whatsAppService->sendAdminNewBookingAlert($appointment);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("No se pudo enviar alerta de WhatsApp al administrador al agendar cita #{$appointment->appointment_number}: " . $e->getMessage());
+        }
+
+        try {
+            $this->whatsAppService->sendBookingConfirmation($appointment);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("No se pudo enviar notificación de WhatsApp a la clienta al agendar cita #{$appointment->appointment_number}: " . $e->getMessage());
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $appointment->status === AppointmentStatus::CONFIRMED
+                ? '¡Tu cita ha sido confirmada con éxito! Como clienta habitual de La Belle Nails, pagarás el valor total directamente en el salón el día de tu turno.'
+                : ($appointment->status === AppointmentStatus::PENDING_VERIFICATION
+                    ? '¡Tu cita ha sido apartada con éxito! Paola validará tu transferencia y te confirmará en breve.'
+                    : 'Cita registrada. Procede con el pago en línea.'),
+            'data' => [
+                'appointment_number' => $appointment->appointment_number,
+                'status' => $appointment->status->value,
+                'status_label' => $appointment->status->label(),
+                'client_name' => $appointment->client_name,
+                'service_name' => $appointment->service->name,
+                'date' => $appointment->appointment_date->toDateString(),
+                'booking_date' => $appointment->appointment_date->toDateString(),
+                'start_time' => substr($appointment->start_time, 0, 5),
+                'end_time' => substr($appointment->end_time, 0, 5),
+                'total_amount' => (float) $appointment->total_amount,
+                'deposit_amount' => (float) $appointment->deposit_amount,
+                'balance_due' => (float) $appointment->balance_due,
+                'receipt_url' => $appointment->deposit_proof_image ? asset('storage/' . $appointment->deposit_proof_image) : null,
+            ],
+        ], 200);
     }
 
     /**

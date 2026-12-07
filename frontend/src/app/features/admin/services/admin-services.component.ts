@@ -210,8 +210,9 @@ export class AdminServicesComponent implements OnInit {
     if (!ok) return;
 
     this.serviceAdminService.deleteService(id).subscribe({
-      next: () => {
-        this.nuvexNotify.success('Tratamiento retirado', 'El servicio ha sido dado de baja del catálogo.');
+      next: (res) => {
+        const title = res?.action === 'deactivated' ? 'Tratamiento desactivado' : 'Tratamiento retirado';
+        this.nuvexNotify.success(title, res?.message || 'El servicio ha sido dado de baja del catálogo.');
         this.loadCatalogServices(this.servicesPage());
       },
       error: (err) => {

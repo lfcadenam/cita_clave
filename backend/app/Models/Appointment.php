@@ -21,6 +21,7 @@ class Appointment extends Model
 
     public bool $skipObserverRescheduleWhatsApp = false;
     public bool $skipObserverClientWhatsApp = false;
+    public bool $skipObserverAdminWhatsApp = false;
     public bool $skipObserverConfirmWhatsApp = false;
     public bool $skipObserverCancelWhatsApp = false;
 
@@ -28,6 +29,7 @@ class Appointment extends Model
     {
         if (in_array($key, [
             'skipObserverClientWhatsApp',
+            'skipObserverAdminWhatsApp',
             'skipObserverRescheduleWhatsApp',
             'skipObserverConfirmWhatsApp',
             'skipObserverCancelWhatsApp',
@@ -43,6 +45,7 @@ class Appointment extends Model
     {
         unset(
             $this->attributes['skipObserverClientWhatsApp'],
+            $this->attributes['skipObserverAdminWhatsApp'],
             $this->attributes['skipObserverRescheduleWhatsApp'],
             $this->attributes['skipObserverConfirmWhatsApp'],
             $this->attributes['skipObserverCancelWhatsApp']
@@ -152,7 +155,8 @@ class Appointment extends Model
         string $startTime,
         string $endTime,
         ?int $excludeAppointmentId = null,
-        ?int $tenantId = null
+        ?int $tenantId = null,
+        bool $lockForUpdate = false
     ): ?self {
         $dateString = is_string($date) ? Carbon::parse($date)->toDateString() : $date->toDateString();
         $startFormatted = Carbon::parse($startTime)->format('H:i:s');
@@ -171,7 +175,12 @@ class Appointment extends Model
                 ])
                 ->orWhere(function ($sub) {
                     $sub->where('status', AppointmentStatus::PENDING_DEPOSIT->value)
-                        ->where('created_at', '>=', Carbon::now()->subMinutes(15));
+                        ->where(function ($depositQuery) {
+                            // Las citas creadas por administración (user_id != null) bloquean siempre el cupo.
+                            // Los apartados temporales del portal público (user_id == null) expiran a los 15 minutos.
+                            $depositQuery->whereNotNull('user_id')
+                                ->orWhere('created_at', '>=', Carbon::now()->subMinutes(15));
+                        });
                 });
             })
             ->where('start_time', '<', $endFormatted)
@@ -185,6 +194,10 @@ class Appointment extends Model
             $query->where('tenant_id', $tenantId);
         }
 
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
         return $query->first();
     }
 
@@ -196,9 +209,10 @@ class Appointment extends Model
         string $startTime,
         string $endTime,
         ?int $excludeAppointmentId = null,
-        ?int $tenantId = null
+        ?int $tenantId = null,
+        bool $lockForUpdate = false
     ): bool {
-        return static::findConflicting($date, $startTime, $endTime, $excludeAppointmentId, $tenantId) !== null;
+        return static::findConflicting($date, $startTime, $endTime, $excludeAppointmentId, $tenantId, $lockForUpdate) !== null;
     }
 
     public function customer(): BelongsTo

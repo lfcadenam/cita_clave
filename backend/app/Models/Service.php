@@ -49,6 +49,12 @@ class Service extends Model
                 $service->slug = Str::slug($service->name);
             }
         });
+
+        static::deleting(function (Service $service) {
+            if ($service->appointments()->withoutGlobalScopes()->exists()) {
+                throw new \DomainException('No se puede eliminar un tratamiento que tiene citas registradas. Desactívalo en su lugar.');
+            }
+        });
     }
 
     public function appointments(): HasMany

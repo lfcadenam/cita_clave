@@ -1252,7 +1252,7 @@
                     <div class="p-2.5 text-center text-[10px] font-bold text-slate-400">GMT-5</div>
                     @for (day of weekDays(); track day.dateStr) {
                       <div 
-                        (click)="selectedDateStr.set(day.dateStr)"
+                        (click)="selectCalendarDay(day.dateStr, false)"
                         [ngClass]="day.isToday ? 'bg-emerald-50/50' : ''"
                         class="p-2.5 text-center border-l border-slate-200 cursor-pointer hover:bg-slate-100/50 transition-colors"
                       >
@@ -1445,7 +1445,7 @@
                 <div class="grid grid-cols-7 divide-x divide-y divide-slate-100">
                   @for (cell of monthCells(); track cell.dateStr) {
                     <div 
-                      (click)="selectedDateStr.set(cell.dateStr); setView('day')"
+                      (click)="selectCalendarDay(cell.dateStr, true)"
                       [ngClass]="cell.isCurrentMonth ? '' : 'bg-slate-50/40 opacity-50'"
                       class="min-h-[105px] p-2 flex flex-col justify-between hover:bg-slate-50/80 transition-colors cursor-pointer"
                     >

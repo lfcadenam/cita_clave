@@ -37,10 +37,12 @@ class AppointmentObserver
         }
 
         // 3. Enviar notificación instantánea de "Nueva Cita Agendada" al WhatsApp del administrador
-        try {
-            $this->whatsAppService->sendAdminNewBookingAlert($appointment);
-        } catch (\Throwable $e) {
-            Log::warning("No se pudo enviar WhatsApp de Nueva Cita Agendada al administrador para cita #{$appointment->appointment_number}: " . $e->getMessage());
+        if (empty($appointment->skipObserverAdminWhatsApp)) {
+            try {
+                $this->whatsAppService->sendAdminNewBookingAlert($appointment);
+            } catch (\Throwable $e) {
+                Log::warning("No se pudo enviar WhatsApp de Nueva Cita Agendada al administrador para cita #{$appointment->appointment_number}: " . $e->getMessage());
+            }
         }
 
         // 4. Notificación por WhatsApp a la clienta con la plantilla según el estado.

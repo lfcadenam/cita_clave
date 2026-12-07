@@ -15,6 +15,32 @@ class IdentifyTenantMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
+        $hasExplicitTenantHint = $request->hasHeader('X-Tenant-Id')
+            || $request->query('tenant_id')
+            || $request->hasHeader('X-Tenant-Slug')
+            || $request->query('tenant')
+            || $request->query('slug');
+
+        // Si el middleware global se ejecutó antes de auth:sanctum (cuando $request->user() aún era null)
+        // y no hubo encabezado explícito, sincronizar siempre con el tenant asignado al usuario autenticado.
+        if (
+            app()->has('active_tenant_id')
+            && ! $hasExplicitTenantHint
+            && $request->user()
+            && $request->user()->tenant_id
+            && (int) app('active_tenant_id') !== (int) $request->user()->tenant_id
+        ) {
+            $userTenant = Tenant::where('is_active', true)->find($request->user()->tenant_id);
+            if ($userTenant) {
+                app()->instance('active_tenant', $userTenant);
+                app()->instance('active_tenant_id', $userTenant->id);
+
+                if (function_exists('view')) {
+                    view()->share('activeTenant', $userTenant);
+                }
+            }
+        }
+
         if (! app()->has('active_tenant_id')) {
             $host = $request->getHost();
             $cleanHost = preg_replace('/^www\./i', '', strtolower($host));

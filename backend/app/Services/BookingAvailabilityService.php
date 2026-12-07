@@ -144,7 +144,10 @@ class BookingAvailabilityService
                 ])
                 ->orWhere(function ($q) {
                     $q->where('status', AppointmentStatus::PENDING_DEPOSIT->value)
-                        ->where('created_at', '>=', Carbon::now()->subMinutes(15));
+                        ->where(function ($depositQuery) {
+                            $depositQuery->whereNotNull('user_id')
+                                ->orWhere('created_at', '>=', Carbon::now()->subMinutes(15));
+                        });
                 });
             })
             ->get();

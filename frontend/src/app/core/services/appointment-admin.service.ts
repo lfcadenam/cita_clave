@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map, of, tap } from 'rxjs';
+import { Observable, finalize, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AdminAppointment, AppointmentStatus } from '../models/admin-appointment.models';
 
@@ -105,7 +105,7 @@ export class AppointmentAdminService {
    */
   createAppointment(payload: CreateAppointmentPayload): Observable<AdminAppointment> {
     return this.http.post<{ success: boolean; data: AdminAppointment }>(this.apiUrl, payload).pipe(
-      tap(() => this.clearCache()),
+      finalize(() => this.clearCache()),
       map(res => res.data)
     );
   }
@@ -115,7 +115,7 @@ export class AppointmentAdminService {
    */
   updateAppointment(id: number, payload: Partial<CreateAppointmentPayload>): Observable<AdminAppointment> {
     return this.http.put<{ success: boolean; data: AdminAppointment }>(`${this.apiUrl}/${id}`, payload).pipe(
-      tap(() => this.clearCache()),
+      finalize(() => this.clearCache()),
       map(res => res.data)
     );
   }

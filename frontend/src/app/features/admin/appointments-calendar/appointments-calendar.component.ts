@@ -490,6 +490,18 @@ export class AppointmentsCalendarComponent implements OnInit {
         this.conflictError.set('Por favor define la fecha y franja horaria de la cita.');
         return false;
       }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(this.newApptDate()) || this.isPastDate(this.newApptDate())) {
+        this.conflictError.set('No se puede agendar una cita en una fecha anterior a hoy.');
+        return false;
+      }
+      if (this.isPastDateTime(this.newApptDate(), this.startTime())) {
+        this.conflictError.set(`No se puede agendar a las ${this.startTime()}: ese horario ya pasó.`);
+        return false;
+      }
+      if (this.timeToMinutes(this.endTime()) <= this.timeToMinutes(this.startTime())) {
+        this.conflictError.set('La hora de finalización debe ser posterior a la hora de inicio.');
+        return false;
+      }
     }
     return true;
   }
@@ -1169,7 +1181,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   // CARGA DE DATOS DESDE LA API REST (CALENDARIO)
   // =========================================================================
 
-  loadAppointmentsForCurrentRange(): void {
+  loadAppointmentsForCurrentRange(bypassCache: boolean = false): void {
     this.isLoading.set(true);
     this.loadBlockedSlots();
     let startDate: string;
@@ -1192,14 +1204,15 @@ export class AppointmentsCalendarComponent implements OnInit {
       startDate = this.formatDate(monday);
       endDate = this.formatDate(sunday);
     } else {
-      startDate = this.formatDate(this.currentDate());
+      startDate = this.selectedDateStr() || this.formatDate(this.currentDate());
       endDate = startDate;
     }
 
     this.appointmentService.getAppointments({
       start_date: startDate,
       end_date: endDate,
-      all: true
+      all: true,
+      bypass_cache: bypassCache
     }).subscribe({
       next: (res) => {
         this.appointments.set(res.data);
@@ -1385,8 +1398,9 @@ export class AppointmentsCalendarComponent implements OnInit {
     if (!ok) return;
 
     this.serviceAdminService.deleteService(id).subscribe({
-      next: () => {
-        this.nuvexNotify.success('Tratamiento retirado', 'El servicio ha sido dado de baja del catálogo.');
+      next: (res) => {
+        const title = res?.action === 'deactivated' ? 'Tratamiento desactivado' : 'Tratamiento retirado';
+        this.nuvexNotify.success(title, res?.message || 'El servicio ha sido dado de baja del catálogo.');
         this.loadCatalogServices(this.servicesPage());
         this.serviceAdminService.getServices(true).subscribe(svcs => this.servicesList.set(svcs));
       },
@@ -2494,6 +2508,16 @@ export class AppointmentsCalendarComponent implements OnInit {
     this.loadDailySummary();
   }
 
+  selectCalendarDay(dateStr: string, switchToDay: boolean = false): void {
+    const normalized = this.normalizeDateStr(dateStr);
+    if (!normalized) return;
+    this.selectedDateStr.set(normalized);
+    this.currentDate.set(this.parseDateStrToLocalDate(normalized));
+    if (switchToDay) {
+      this.setView('day');
+    }
+  }
+
   prev(): void {
     const d = new Date(this.currentDate());
     if (this.viewMode() === 'month') {
@@ -2502,6 +2526,7 @@ export class AppointmentsCalendarComponent implements OnInit {
       d.setDate(d.getDate() - 7);
     } else {
       d.setDate(d.getDate() - 1);
+      this.selectedDateStr.set(this.formatDate(d));
     }
     this.currentDate.set(d);
     this.loadAppointmentsForCurrentRange();
@@ -2515,6 +2540,7 @@ export class AppointmentsCalendarComponent implements OnInit {
       d.setDate(d.getDate() + 7);
     } else {
       d.setDate(d.getDate() + 1);
+      this.selectedDateStr.set(this.formatDate(d));
     }
     this.currentDate.set(d);
     this.loadAppointmentsForCurrentRange();
@@ -2522,6 +2548,9 @@ export class AppointmentsCalendarComponent implements OnInit {
 
   setView(mode: 'month' | 'week' | 'day'): void {
     this.viewMode.set(mode);
+    if (mode === 'day' && this.selectedDateStr()) {
+      this.currentDate.set(this.parseDateStrToLocalDate(this.selectedDateStr()));
+    }
     this.loadAppointmentsForCurrentRange();
   }
 
@@ -2741,13 +2770,18 @@ export class AppointmentsCalendarComponent implements OnInit {
   }
 
   onNewApptDateChange(newDate: string): void {
-    if (this.isPastDate(newDate)) {
-      this.newApptDate.set(this.todayStr);
-      this.nuvexNotify.warning('Fecha no disponible', 'No se puede seleccionar una fecha anterior a hoy.');
-    } else {
-      this.newApptDate.set(newDate);
+    this.newApptDate.set(newDate);
+    if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
+      return;
     }
-    if (this.newApptDate() === this.todayStr && this.isPastDateTime(this.todayStr, this.startTime())) {
+
+    if (this.isPastDate(newDate)) {
+      this.conflictError.set('No se puede seleccionar una fecha anterior a hoy.');
+      return;
+    }
+
+    this.conflictError.set(null);
+    if (newDate === this.todayStr && this.isPastDateTime(this.todayStr, this.startTime())) {
       this.startTime.set(this.getEarliestValidTimeToday());
       this.recalculateEndTime(this.startTime(), this.totalDurationMinutes() || 50);
     }
@@ -2755,13 +2789,18 @@ export class AppointmentsCalendarComponent implements OnInit {
   }
 
   onEditAppointmentDateChange(newDate: string): void {
-    if (this.isPastDate(newDate)) {
-      this.editAppointmentDate.set(this.todayStr);
-      this.nuvexNotify.warning('Fecha no disponible', 'No se puede seleccionar una fecha anterior a hoy.');
-    } else {
-      this.editAppointmentDate.set(newDate);
+    this.editAppointmentDate.set(newDate);
+    if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
+      return;
     }
-    if (this.editAppointmentDate() === this.todayStr && this.isPastDateTime(this.todayStr, this.editStartTime())) {
+
+    if (this.isPastDate(newDate)) {
+      this.editAppointmentError.set('No se puede mover la cita a una fecha anterior a hoy.');
+      return;
+    }
+
+    this.editAppointmentError.set(null);
+    if (newDate === this.todayStr && this.isPastDateTime(this.todayStr, this.editStartTime())) {
       this.editStartTime.set(this.getEarliestValidTimeToday());
     }
   }
@@ -2914,10 +2953,13 @@ export class AppointmentsCalendarComponent implements OnInit {
     if (svc) {
       if (this.editStartTime()) {
         const roundedStart = this.roundTo15Minutes(this.editStartTime());
-        const [h, m] = roundedStart.split(':').map(n => parseInt(n, 10) || 0);
-        let totalMin = h * 60 + m + (svc.duration_minutes || 60);
-        totalMin = Math.round(totalMin / 15) * 15;
-        const endH = Math.floor(totalMin / 60) % 24;
+        const startMin = this.timeToMinutes(roundedStart);
+        let totalMin = Math.round((startMin + (svc.duration_minutes || 60)) / 15) * 15;
+        if (totalMin <= startMin) {
+          totalMin = startMin + 15;
+        }
+        totalMin = Math.min(totalMin, 23 * 60 + 59);
+        const endH = Math.floor(totalMin / 60);
         const endM = totalMin % 60;
         this.editEndTime.set(`${endH.toString().padStart(2, '0')}:${endM.toString().padStart(2, '0')}`);
       }
@@ -2933,10 +2975,13 @@ export class AppointmentsCalendarComponent implements OnInit {
     const svc = this.servicesList().find(s => s.id === Number(this.editServiceId()));
     const dur = svc?.duration_minutes || 60;
     if (rounded && rounded.includes(':')) {
-      const [h, m] = rounded.split(':').map(n => parseInt(n, 10) || 0);
-      let totalMin = h * 60 + m + dur;
-      totalMin = Math.round(totalMin / 15) * 15;
-      const endH = Math.floor(totalMin / 60) % 24;
+      const startMin = this.timeToMinutes(rounded);
+      let totalMin = Math.round((startMin + dur) / 15) * 15;
+      if (totalMin <= startMin) {
+        totalMin = startMin + 15;
+      }
+      totalMin = Math.min(totalMin, 23 * 60 + 59);
+      const endH = Math.floor(totalMin / 60);
       const endM = totalMin % 60;
       this.editEndTime.set(`${endH.toString().padStart(2, '0')}:${endM.toString().padStart(2, '0')}`);
     }
@@ -2992,6 +3037,12 @@ export class AppointmentsCalendarComponent implements OnInit {
     if (this.isPastDateTime(this.editAppointmentDate(), finalStart)) {
       this.isSavingAppointmentEdit.set(false);
       this.editAppointmentError.set(`No se puede mover la cita a las ${finalStart}: ese horario ya pasó. Por favor selecciona una hora posterior.`);
+      return;
+    }
+
+    if (this.timeToMinutes(finalEnd) <= this.timeToMinutes(finalStart)) {
+      this.isSavingAppointmentEdit.set(false);
+      this.editAppointmentError.set('La hora de finalización debe ser posterior a la hora de inicio.');
       return;
     }
 
@@ -3155,15 +3206,36 @@ export class AppointmentsCalendarComponent implements OnInit {
     }
   }
 
+  timeToMinutes(timeStr: string): number {
+    if (!timeStr || !timeStr.includes(':')) return 0;
+    const [hStr, mStr] = timeStr.split(':');
+    return (parseInt(hStr, 10) || 0) * 60 + (parseInt(mStr, 10) || 0);
+  }
+
+  parseDateStrToLocalDate(dateStr: string): Date {
+    const normalized = this.normalizeDateStr(dateStr);
+    const parts = normalized.split('-').map(n => parseInt(n, 10));
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+    return new Date();
+  }
+
   recalculateEndTime(start: string, durationMinutes: number): void {
     if (!start || !start.includes(':')) return;
     const roundedStart = this.roundTo15Minutes(start);
-    const [hStr, mStr] = roundedStart.split(':');
-    let totalMinutes = (parseInt(hStr, 10) || 0) * 60 + (parseInt(mStr, 10) || 0) + durationMinutes;
+    const startMinutes = this.timeToMinutes(roundedStart);
+    const effectiveDuration = Math.max(5, durationMinutes || 0);
 
-    totalMinutes = Math.round(totalMinutes / 15) * 15;
+    let totalMinutes = Math.round((startMinutes + effectiveDuration) / 15) * 15;
+    // Garantizar al menos 15 minutos efectivos para que servicios cortos (ej. 5 min) nunca colapsen a duración 0
+    if (totalMinutes <= startMinutes) {
+      totalMinutes = startMinutes + 15;
+    }
+    // Evitar desborde después de medianoche (00:xx < startTime)
+    totalMinutes = Math.min(totalMinutes, 23 * 60 + 59);
 
-    const endH = Math.floor(totalMinutes / 60) % 24;
+    const endH = Math.floor(totalMinutes / 60);
     const endM = totalMinutes % 60;
 
     const endFormatted = `${endH.toString().padStart(2, '0')}:${endM.toString().padStart(2, '0')}`;
@@ -3346,6 +3418,12 @@ export class AppointmentsCalendarComponent implements OnInit {
       return;
     }
 
+    if (this.timeToMinutes(finalEnd) <= this.timeToMinutes(finalStart)) {
+      this.isSavingAppointment.set(false);
+      this.conflictError.set('La hora de finalización debe ser posterior a la hora de inicio.');
+      return;
+    }
+
     // Los bloqueos que no sean de tipo almuerzo NO se deben mover: mostrar alerta si se sobrepone
     const conflictingBlock = this.findConflictingNonLunchBlock(this.newApptDate(), finalStart, finalEnd);
     if (conflictingBlock) {
@@ -3375,10 +3453,15 @@ export class AppointmentsCalendarComponent implements OnInit {
     this.isSavingAppointment.set(true);
 
     this.appointmentService.createAppointment(payload).subscribe({
-      next: () => {
+      next: (createdApt) => {
+        const targetDate = createdApt?.date || payload.appointment_date;
         this.isSavingAppointment.set(false);
         this.closeNewAppointmentModal();
-        this.loadAppointmentsForCurrentRange();
+        if (targetDate) {
+          this.selectedDateStr.set(targetDate);
+          this.currentDate.set(this.parseDateStrToLocalDate(targetDate));
+        }
+        this.loadAppointmentsForCurrentRange(true);
         this.loadDailySummary();
         this.loadTableAppointments(1);
       },
@@ -3387,6 +3470,9 @@ export class AppointmentsCalendarComponent implements OnInit {
         const serverMsg = err.error?.message 
           || (err.error?.errors ? Object.values(err.error.errors).flat().join(' ') : null);
         this.conflictError.set(serverMsg || 'No se pudo guardar la cita. Revisa los datos o el horario.');
+        if (err.status === 0 || err.status >= 500) {
+          this.loadAppointmentsForCurrentRange(true);
+        }
       }
     });
   }

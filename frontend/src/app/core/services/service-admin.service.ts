@@ -114,9 +114,7 @@ export class ServiceAdminService {
   /**
    * Eliminar o desactivar tratamiento.
    */
-  deleteService(id: number): Observable<void> {
-    return this.http.delete<{ success: boolean }>(`${this.apiUrl}/${id}`).pipe(
-      map(() => void 0)
-    );
+  deleteService(id: number): Observable<{ success: boolean; action?: 'deactivated' | 'deleted'; message?: string }> {
+    return this.http.delete<{ success: boolean; action?: 'deactivated' | 'deleted'; message?: string }>(`${this.apiUrl}/${id}`);
   }
 }

@@ -13,6 +13,7 @@ use App\Services\WhatsAppNotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
@@ -190,32 +191,11 @@ class AppointmentAdminController extends Controller
                 ->format('H:i:s');
         }
 
-        // Validar conflicto de horario con otras citas activas
-        $conflict = Appointment::findConflicting($date, $startTime, $endTime);
-        if ($conflict) {
+        // Validar que la hora de finalización sea estrictamente posterior a la hora de inicio
+        if ($endTime <= $startTime) {
             return response()->json([
                 'success' => false,
-                'message' => "Conflicto de horario: Ya existe una cita asignada ({$conflict->client_name} de " .
-                    substr($conflict->start_time, 0, 5) . " a " . substr($conflict->end_time, 0, 5) . ").",
-                'conflict' => [
-                    'id' => $conflict->id,
-                    'appointment_number' => $conflict->appointment_number,
-                    'client_name' => $conflict->client_name,
-                    'start_time' => $conflict->start_time,
-                    'end_time' => $conflict->end_time,
-                    'status' => $conflict->status?->value,
-                ],
-            ], 422);
-        }
-
-        // Validar conflicto con bloqueos de horario (que no sean de tipo almuerzo)
-        $tenantId = $request->user()?->tenant_id;
-        $blockConflict = BlockedSlot::findConflictingNonLunch($date, $startTime, $endTime, $tenantId);
-        if ($blockConflict) {
-            $range = substr($blockConflict->start_time, 0, 5) . ' a ' . substr($blockConflict->end_time, 0, 5);
-            return response()->json([
-                'success' => false,
-                'message' => "No se puede agendar la cita: coincide con el horario bloqueado '{$blockConflict->title}' ({$range}).",
+                'message' => 'La hora de finalización debe ser posterior a la hora de inicio.',
             ], 422);
         }
 
@@ -261,48 +241,112 @@ class AppointmentAdminController extends Controller
         // Las citas creadas desde administración esperan la confirmación de asistencia de la clienta.
         $status = $validated['status'] ?? AppointmentStatus::PENDING_CONFIRMATION->value;
         $paymentMethod = $validated['payment_method'] ?? PaymentMethod::NEQUI_TRANSFER->value;
+        $tenantId = $request->user()?->tenant_id;
 
-        $appointment = new Appointment([
-            'service_id' => $primaryService->id,
-            'services_payload' => $servicesPayload,
-            'user_id' => $request->user()->id,
-            'client_name' => trim($validated['client_name']),
-            'client_phone' => trim($validated['client_phone']),
-            'client_email' => ! empty($validated['client_email']) ? trim($validated['client_email']) : null,
-            'appointment_date' => $date,
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'status' => $status,
-            'payment_method' => $paymentMethod,
-            'total_amount' => $totalAmount,
-            'deposit_amount' => $depositAmount,
-            'deposit_paid' => $depositPaid,
-            'balance_due' => $balanceDue,
-            'admin_notes' => $adminNotes,
-            'client_notes' => $validated['client_notes'] ?? null,
-        ]);
-
-        if (($depositPaid >= $depositAmount && $depositPaid > 0) || ($depositAmount == 0)) {
-            $appointment->verified_at = now();
-        }
-
-        $appointment->skipObserverClientWhatsApp = true;
-        $appointment->save();
-
-        // Sincronizar ficha de cliente
-        try {
-            $customer = Customer::syncFromAppointment($appointment);
-            if (! $appointment->customer_id) {
-                $appointment->customer_id = $customer->id;
-                $appointment->saveQuietly();
+        $txResult = DB::transaction(function () use (
+            $date,
+            $startTime,
+            $endTime,
+            $tenantId,
+            $primaryService,
+            $servicesPayload,
+            $request,
+            $validated,
+            $status,
+            $paymentMethod,
+            $totalAmount,
+            $depositAmount,
+            $depositPaid,
+            $balanceDue,
+            $adminNotes
+        ) {
+            // Validar conflicto de horario con bloqueo pesimista para evitar condiciones de carrera
+            $conflict = Appointment::findConflicting($date, $startTime, $endTime, lockForUpdate: true);
+            if ($conflict) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Conflicto de horario: Ya existe una cita asignada ({$conflict->client_name} de " .
+                        substr($conflict->start_time, 0, 5) . " a " . substr($conflict->end_time, 0, 5) . ").",
+                    'conflict' => [
+                        'id' => $conflict->id,
+                        'appointment_number' => $conflict->appointment_number,
+                        'client_name' => $conflict->client_name,
+                        'start_time' => $conflict->start_time,
+                        'end_time' => $conflict->end_time,
+                        'status' => $conflict->status?->value,
+                    ],
+                ], 422);
             }
-        } catch (\Throwable $e) {
-            // Log de resiliencia
+
+            // Validar conflicto con bloqueos de horario (que no sean de tipo almuerzo)
+            $blockConflict = BlockedSlot::findConflictingNonLunch($date, $startTime, $endTime, $tenantId);
+            if ($blockConflict) {
+                $range = substr($blockConflict->start_time, 0, 5) . ' a ' . substr($blockConflict->end_time, 0, 5);
+                return response()->json([
+                    'success' => false,
+                    'message' => "No se puede agendar la cita: coincide con el horario bloqueado '{$blockConflict->title}' ({$range}).",
+                ], 422);
+            }
+
+            $appointment = new Appointment([
+                'service_id' => $primaryService->id,
+                'services_payload' => $servicesPayload,
+                'user_id' => $request->user()->id,
+                'client_name' => trim($validated['client_name']),
+                'client_phone' => trim($validated['client_phone']),
+                'client_email' => ! empty($validated['client_email']) ? trim($validated['client_email']) : null,
+                'appointment_date' => $date,
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'status' => $status,
+                'payment_method' => $paymentMethod,
+                'total_amount' => $totalAmount,
+                'deposit_amount' => $depositAmount,
+                'deposit_paid' => $depositPaid,
+                'balance_due' => $balanceDue,
+                'admin_notes' => $adminNotes,
+                'client_notes' => $validated['client_notes'] ?? null,
+            ]);
+
+            if (($depositPaid >= $depositAmount && $depositPaid > 0) || ($depositAmount == 0)) {
+                $appointment->verified_at = now();
+            }
+
+            // Diferir las notificaciones de WhatsApp para ejecutarlas únicamente tras el COMMIT exitoso
+            $appointment->skipObserverClientWhatsApp = true;
+            $appointment->skipObserverAdminWhatsApp = true;
+            $appointment->save();
+
+            // Sincronizar ficha de cliente
+            try {
+                $customer = Customer::syncFromAppointment($appointment);
+                if (! $appointment->customer_id) {
+                    $appointment->customer_id = $customer->id;
+                    $appointment->saveQuietly();
+                }
+            } catch (\Throwable $e) {
+                // Log de resiliencia
+            }
+
+            return $appointment;
+        });
+
+        if ($txResult instanceof JsonResponse) {
+            return $txResult;
         }
 
-        // Notificar por WhatsApp a la clienta con la plantilla correspondiente al estado de la cita.
+        /** @var Appointment $appointment */
+        $appointment = $txResult;
+
+        // Enviar notificaciones de WhatsApp únicamente después de confirmar el COMMIT en base de datos
+        $whatsAppService = app(WhatsAppNotificationService::class);
         try {
-            $whatsAppService = app(WhatsAppNotificationService::class);
+            $whatsAppService->sendAdminNewBookingAlert($appointment);
+        } catch (\Throwable $e) {
+            Log::warning("No se pudo enviar WhatsApp de Nueva Cita Agendada al administrador para cita #{$appointment->appointment_number}: " . $e->getMessage());
+        }
+
+        try {
             $whatsAppService->sendBookingConfirmation($appointment);
         } catch (\Throwable $e) {
             Log::warning("No se pudo enviar WhatsApp a la clienta para cita administrativa #{$appointment->appointment_number}: " . $e->getMessage());
@@ -376,6 +420,13 @@ class AppointmentAdminController extends Controller
                 ->format('H:i:s');
         } else {
             $endTime = $appointment->end_time;
+        }
+
+        if ($endTime <= $startTime) {
+            return response()->json([
+                'success' => false,
+                'message' => 'La hora de finalización debe ser posterior a la hora de inicio.',
+            ], 422);
         }
 
         // Si cambian fecha u horas, verificar que no sea una fecha pasada ni un horario que ya transcurrió

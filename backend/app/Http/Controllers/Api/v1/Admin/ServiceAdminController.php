@@ -209,15 +209,32 @@ class ServiceAdminController extends Controller
     }
 
     /**
-     * Eliminar o desactivar un servicio.
+     * Eliminar o desactivar un servicio según tenga citas registradas.
+     * Si tiene citas asociadas, se desactiva (is_active = false) para proteger
+     * la integridad del calendario y el historial.
      */
     public function destroy(int $id): JsonResponse
     {
         $service = Service::query()->findOrFail($id);
+
+        $appointmentsCount = $service->appointments()->withoutGlobalScopes()->count();
+        if ($appointmentsCount > 0) {
+            $service->is_active = false;
+            $service->save();
+
+            return response()->json([
+                'success' => true,
+                'action' => 'deactivated',
+                'message' => "El tratamiento tiene {$appointmentsCount} cita(s) registrada(s). Fue desactivado del catálogo para proteger las citas existentes.",
+                'data' => $this->formatService($service, true),
+            ]);
+        }
+
         $service->delete();
 
         return response()->json([
             'success' => true,
+            'action' => 'deleted',
             'message' => 'Tratamiento eliminado correctamente.',
         ]);
     }
