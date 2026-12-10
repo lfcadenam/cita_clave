@@ -452,13 +452,13 @@ class SuperAdminController extends Controller
         $tomorrowStr = Carbon::tomorrow($timezone)->toDateString();
 
         $pendingTomorrowCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $tomorrowStr)
             ->whereNull('reminder_24h_sent_at')
             ->count();
 
         $totalTomorrowCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $tomorrowStr)
             ->count();
 
@@ -472,13 +472,13 @@ class SuperAdminController extends Controller
         $holidayName = $isMondayHoliday ? $holidayService->getHolidayName($nextMonday) : null;
 
         $pendingNextBusinessDayCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $nextBusinessDayStr)
             ->whereNull('reminder_24h_sent_at')
             ->count();
 
         $totalNextBusinessDayCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $nextBusinessDayStr)
             ->count();
 

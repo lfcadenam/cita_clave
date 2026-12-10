@@ -6,6 +6,9 @@ use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Tenant;
 use Carbon\Carbon;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -17,6 +20,21 @@ class WhatsAppNotificationService
     protected array $metaConfig;
     protected string $adminPhone;
 
+    /** @var array<string, string> Cache en memoria del idioma aprobado por (phone_id + plantilla) */
+    protected array $resolvedMetaTemplateLangCache = [];
+
+    /** @var array<string, array> Cache en memoria de plantillas personalizadas por archivo */
+    protected array $customTemplatesCache = [];
+
+    /** @var string|null URL activa de Evolution API detectada en la corrida actual */
+    protected ?string $resolvedEvolutionUrl = null;
+
+    /** @var int|null Índice de variante de payload de Evolution que funcionó */
+    protected ?int $resolvedEvolutionVariantIndex = null;
+
+    /** @var string|null Último detalle de error registrado en un despacho */
+    protected ?string $lastDispatchError = null;
+
     public function __construct()
     {
         $this->enabled = (bool) config('whatsapp.enabled', true);
@@ -24,6 +42,11 @@ class WhatsAppNotificationService
         $this->evolutionConfig = config('whatsapp.evolution', []);
         $this->metaConfig = config('whatsapp.meta', []);
         $this->adminPhone = config('whatsapp.admin_phone', '573106080402');
+    }
+
+    public function getLastDispatchError(): ?string
+    {
+        return $this->lastDispatchError;
     }
 
     /**
@@ -363,30 +386,24 @@ class WhatsAppNotificationService
     }
 
     /**
-     * 6. Recordatorio de cita con 24 horas de anticipación a la clienta (Cron).
+     * Construye el mensaje y parámetros de plantilla para el recordatorio 24h de una cita.
+     *
+     * @return array{message: string, template_params: array<int, string>, confirmation_url: string}
      */
-    public function sendReminder24h(Appointment $appointment): bool
+    protected function buildReminder24hData(Appointment $appointment): array
     {
-        $clientPhone = $appointment->client_phone;
-        if (blank($clientPhone)) {
-            Log::warning("No se puede enviar WhatsApp para cita #{$appointment->appointment_number}: teléfono vacío.");
-            return false;
-        }
-
         $appointment->loadMissing(['tenant', 'service', 'customer']);
         $salonName = $appointment->tenant?->name ?: 'Paola Aguilera Belleza & Estética';
         $salonCity = $appointment->tenant?->city ?: 'Bogotá';
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
-        $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
-        $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
-        $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
-        $portalUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
-
         $appointmentDate = Carbon::parse($appointment->appointment_date);
+        $dateFormatted = $appointmentDate->locale('es')->isoFormat('dddd D [de] MMMM');
+        $startTime = substr((string) $appointment->start_time, 0, 5);
+        $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
+
         $isTomorrow = $appointmentDate->isTomorrow();
-        $greetingDay = $isTomorrow ? 'mañana' : 'este ' . $appointmentDate->locale('es')->isoFormat('dddd D [de] MMMM');
+        $greetingDay = $isTomorrow ? 'mañana' : 'este ' . $dateFormatted;
         $headerTitle = $isTomorrow ? '🌸 *¡Tu cita es mañana!*' : '🌸 *¡Recordatorio de tu próxima cita!*';
         $footerFarewell = $isTomorrow ? '🫶🏻¡Te esperamos mañana!🫶🏻' : '🫶🏻¡Te esperamos con gusto!🫶🏻';
 
@@ -406,35 +423,320 @@ class WhatsAppNotificationService
             . "🤍 Gracias por ayudarnos a cuidar nuestra agenda y por valorar nuestro tiempo y trabajo.\n\n"
             . "{$footerFarewell}";
 
-        $sent = $this->dispatchAppointmentNotification(
-            appointment: $appointment,
-            phone: $clientPhone,
-            message: $message,
-            templateKey: 'reminder_24h',
-            templateParams: [
+        return [
+            'message' => $message,
+            'template_params' => [
                 $clientName,
                 $serviceName,
                 $dateFormatted,
                 $startTime,
                 $confirmationUrl,
             ],
-            extraContext: ['confirmation_url' => $confirmationUrl]
+            'confirmation_url' => $confirmationUrl,
+        ];
+    }
+
+    /**
+     * 6. Recordatorio de cita con 24 horas de anticipación a la clienta (Cron).
+     */
+    public function sendReminder24h(Appointment $appointment, bool $persistTracking = true): bool
+    {
+        $this->lastDispatchError = null;
+        $clientPhone = $appointment->client_phone;
+        if (blank($clientPhone)) {
+            $this->lastDispatchError = 'Sin teléfono registrado';
+            Log::warning("No se puede enviar WhatsApp para cita #{$appointment->appointment_number}: teléfono vacío.");
+            return false;
+        }
+
+        $data = $this->buildReminder24hData($appointment);
+
+        $sent = $this->dispatchAppointmentNotification(
+            appointment: $appointment,
+            phone: $clientPhone,
+            message: $data['message'],
+            templateKey: 'reminder_24h',
+            templateParams: $data['template_params'],
+            extraContext: ['confirmation_url' => $data['confirmation_url']]
         );
 
-        if ($sent) {
-            $appointment->update([
-                'reminder_24h_sent_at' => now(),
-                'reminder_whatsapp_status' => 'sent',
-                'reminder_whatsapp_error' => null,
-            ]);
-        } else {
-            $appointment->update([
-                'reminder_whatsapp_status' => 'failed',
-                'reminder_whatsapp_error' => 'Fallo en la entrega de WhatsApp',
-            ]);
+        if ($persistTracking) {
+            if ($sent) {
+                $appointment->update([
+                    'reminder_24h_sent_at' => now(),
+                    'reminder_whatsapp_status' => 'sent',
+                    'reminder_whatsapp_error' => null,
+                ]);
+            } else {
+                $appointment->update([
+                    'reminder_whatsapp_status' => 'failed',
+                    'reminder_whatsapp_error' => $this->lastDispatchError ?: 'Fallo en la entrega de WhatsApp',
+                ]);
+            }
         }
 
         return $sent;
+    }
+
+    /**
+     * Envía recordatorios 24h en lote con concurrencia (Http::pool) para Meta Cloud API
+     * y con caché de sesión para Evolution API, minimizando el tiempo total del job.
+     *
+     * @param Collection<int, Appointment> $appointments
+     * @return array<int, array{sent: bool, status: string, error: ?string}>
+     */
+    public function sendReminders24hBatch(Collection $appointments, int $concurrency = 6): array
+    {
+        $results = [];
+        $metaPoolQueue = [];
+        $warmedTemplateKeys = [];
+
+        foreach ($appointments as $appointment) {
+            $clientPhone = $appointment->client_phone;
+            if (blank($clientPhone)) {
+                $results[$appointment->id] = [
+                    'sent' => false,
+                    'status' => 'missing_phone',
+                    'error' => 'Sin teléfono registrado',
+                ];
+                continue;
+            }
+
+            if (!$this->enabled) {
+                $results[$appointment->id] = [
+                    'sent' => true,
+                    'status' => 'sent',
+                    'error' => null,
+                ];
+                continue;
+            }
+
+            $activeDriver = $this->resolveDriver($appointment);
+            $metaCreds = $activeDriver === 'meta' ? $this->resolveMetaCredentials($appointment) : null;
+            $templateName = $metaCreds
+                ? ($metaCreds['templates']['reminder_24h'] ?? $this->resolveTemplateKey('reminder_24h'))
+                : null;
+
+            $canUseMetaPool = $activeDriver === 'meta'
+                && $metaCreds !== null
+                && !empty($metaCreds['phone_number_id'])
+                && !empty($metaCreds['access_token'])
+                && !empty($metaCreds['use_templates'])
+                && !empty($templateName);
+
+            if (!$canUseMetaPool) {
+                $results[$appointment->id] = $this->executeSingleReminderForBatch($appointment);
+                continue;
+            }
+
+            $cacheKey = $this->buildMetaLangCacheKey($metaCreds['phone_number_id'], $templateName);
+            $cachedLang = $this->getCachedMetaTemplateLang($cacheKey);
+
+            // Si aún no conocemos el idioma aprobado para este tenant/plantilla, calentamos con la 1ª cita
+            if ($cachedLang === null && !isset($warmedTemplateKeys[$cacheKey])) {
+                $warmedTemplateKeys[$cacheKey] = true;
+                $results[$appointment->id] = $this->executeSingleReminderForBatch($appointment);
+                continue;
+            }
+
+            $cachedLang = $this->getCachedMetaTemplateLang($cacheKey) ?: ($metaCreds['language'] ?: 'es_CO');
+            $sanitizedPhone = $this->sanitizePhoneNumber($clientPhone);
+
+            // Anti auto-envío (Meta Error #100)
+            $businessPhoneClean = $this->sanitizePhoneNumber((string) ($appointment->tenant?->whatsapp_number ?: $this->resolveAdminPhone($appointment)));
+            if (!empty($businessPhoneClean) && $sanitizedPhone === $businessPhoneClean) {
+                Log::warning("[WhatsApp Meta] Se omitió envío a +{$sanitizedPhone}: es el mismo número comercial del salón.");
+                $results[$appointment->id] = [
+                    'sent' => false,
+                    'status' => 'failed',
+                    'error' => 'El destinatario coincide con el número comercial del salón',
+                ];
+                continue;
+            }
+
+            $data = $this->buildReminder24hData($appointment);
+            $dynamicParams = $this->resolveDynamicTemplateParameters(
+                appointment: $appointment,
+                templateKey: 'reminder_24h',
+                fallbackParams: $data['template_params'],
+                extraContext: ['confirmation_url' => $data['confirmation_url']]
+            );
+
+            $formattedParams = [];
+            foreach ($dynamicParams as $param) {
+                $cleanText = preg_replace('/[\r\n\t]+/', ' ', (string) $param);
+                $cleanText = preg_replace('/\s{2,}/', ' ', trim($cleanText));
+                $formattedParams[] = [
+                    'type' => 'text',
+                    'text' => mb_substr($cleanText ?: '-', 0, 1024),
+                ];
+            }
+
+            $templatePayload = [
+                'name' => trim($templateName),
+                'language' => ['code' => trim($cachedLang)],
+            ];
+
+            if (!empty($formattedParams)) {
+                $templatePayload['components'] = [[
+                    'type' => 'body',
+                    'parameters' => $formattedParams,
+                ]];
+            }
+
+            $metaPoolQueue[] = [
+                'appointment' => $appointment,
+                'endpoint' => "{$metaCreds['api_url']}/{$metaCreds['phone_number_id']}/messages",
+                'token' => $metaCreds['access_token'],
+                'phone' => $sanitizedPhone,
+                'template_name' => $templateName,
+                'lang' => $cachedLang,
+                'payload' => [
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type' => 'individual',
+                    'to' => $sanitizedPhone,
+                    'type' => 'template',
+                    'template' => $templatePayload,
+                ],
+            ];
+        }
+
+        if (!empty($metaPoolQueue)) {
+            $chunkSize = max(1, min(10, $concurrency));
+            foreach (array_chunk($metaPoolQueue, $chunkSize) as $chunk) {
+                $responses = Http::pool(function (Pool $pool) use ($chunk) {
+                    foreach ($chunk as $item) {
+                        $key = (string) $item['appointment']->id;
+                        $pool->as($key)
+                            ->acceptJson()
+                            ->withToken($item['token'])
+                            ->timeout(8)
+                            ->withOptions([
+                                'ip_resolve' => 'v4',
+                                'connect_timeout' => 4,
+                            ])
+                            ->post($item['endpoint'], $item['payload']);
+                    }
+                });
+
+                foreach ($chunk as $item) {
+                    /** @var Appointment $apt */
+                    $apt = $item['appointment'];
+                    $key = (string) $apt->id;
+                    $resp = $responses[$key] ?? null;
+
+                    if ($resp instanceof \Illuminate\Http\Client\Response && $resp->successful()) {
+                        $wamid = $resp->json()['messages'][0]['id'] ?? 'OK';
+                        Log::info("[WhatsApp Meta][Pool] Plantilla '{$item['template_name']}' ({$item['lang']}) enviada a +{$item['phone']} (wamid: {$wamid}).");
+                        $results[$apt->id] = [
+                            'sent' => true,
+                            'status' => 'sent',
+                            'error' => null,
+                        ];
+                        continue;
+                    }
+
+                    if ($resp instanceof \Illuminate\Http\Client\Response) {
+                        $json = $resp->json() ?? [];
+                        $errCode = (int) ($json['error']['code'] ?? $resp->status());
+                        $errDetails = (string) ($json['error']['error_data']['details'] ?? '');
+
+                        // Si falló por plantilla/idioma/parámetros/botón, hacemos fallback individual con auto-adaptación
+                        if (in_array($errCode, [132000, 132001, 132012], true) || str_contains($errDetails, 'Button at index 0')) {
+                            $results[$apt->id] = $this->executeSingleReminderForBatch($apt);
+                            continue;
+                        }
+
+                        $parsed = $this->formatMetaError($resp->status(), $json);
+                        Log::warning("[WhatsApp Meta][Pool] Error HTTP {$resp->status()} enviando plantilla '{$item['template_name']}' a +{$item['phone']}: {$parsed['message']}");
+                        $results[$apt->id] = [
+                            'sent' => false,
+                            'status' => 'failed',
+                            'error' => mb_substr((string) ($parsed['message'] ?? 'Fallo al entregar mensaje vía WhatsApp'), 0, 250),
+                        ];
+                        continue;
+                    }
+
+                    $errMsg = $resp instanceof \Throwable
+                        ? 'Excepción de red al conectar con Meta Graph API: ' . $resp->getMessage()
+                        : 'Sin respuesta de Meta Graph API';
+                    Log::error("[WhatsApp Meta][Pool] {$errMsg}");
+                    $results[$apt->id] = [
+                        'sent' => false,
+                        'status' => 'failed',
+                        'error' => mb_substr($errMsg, 0, 250),
+                    ];
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * Ejecuta el envío individual de un recordatorio sin persistir tracking (para el orquestador en lote).
+     *
+     * @return array{sent: bool, status: string, error: ?string}
+     */
+    protected function executeSingleReminderForBatch(Appointment $appointment): array
+    {
+        try {
+            $sent = $this->sendReminder24h($appointment, persistTracking: false);
+            return [
+                'sent' => $sent,
+                'status' => $sent ? 'sent' : 'failed',
+                'error' => $sent ? null : mb_substr($this->lastDispatchError ?: 'Fallo al entregar mensaje vía WhatsApp', 0, 250),
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'sent' => false,
+                'status' => 'failed',
+                'error' => mb_substr($e->getMessage(), 0, 250),
+            ];
+        }
+    }
+
+    protected function buildMetaLangCacheKey(string $phoneNumberId, string $templateName): string
+    {
+        return 'wa_meta_tpl_lang:' . md5(trim($phoneNumberId) . '|' . trim($templateName));
+    }
+
+    protected function getCachedMetaTemplateLang(string $cacheKey): ?string
+    {
+        if (isset($this->resolvedMetaTemplateLangCache[$cacheKey])) {
+            return $this->resolvedMetaTemplateLangCache[$cacheKey];
+        }
+
+        if (config('app.env') === 'testing') {
+            return null;
+        }
+
+        try {
+            $cached = Cache::get($cacheKey);
+            if (is_string($cached) && $cached !== '') {
+                $this->resolvedMetaTemplateLangCache[$cacheKey] = $cached;
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            // Ignorar fallos de cache
+        }
+
+        return null;
+    }
+
+    protected function rememberMetaTemplateLang(string $cacheKey, string $langCode): void
+    {
+        $this->resolvedMetaTemplateLangCache[$cacheKey] = $langCode;
+
+        if (config('app.env') === 'testing') {
+            return;
+        }
+
+        try {
+            Cache::put($cacheKey, $langCode, now()->addMinutes(60));
+        } catch (\Throwable $e) {
+            // Ignorar fallos de cache
+        }
     }
 
     /**
@@ -598,7 +900,8 @@ class WhatsAppNotificationService
                     return false;
                 }
 
-                // Estrategia 1: Si use_templates está activo y existe nombre de plantilla, intentar en es_CO y es
+                // Estrategia 1: Si use_templates está activo y existe nombre de plantilla, intentar en el idioma cacheado/configurado
+                $lastMetaErrorCode = null;
                 if ($metaCreds['use_templates'] && !empty($templateName)) {
                     $candidateNames = [$templateName];
                     if ($templateName === 'confirmacion_cita') {
@@ -607,8 +910,18 @@ class WhatsAppNotificationService
                         $candidateNames[] = 'confirmacion_cita';
                     }
 
-                    $langsToTry = array_values(array_unique([$metaCreds['language'], 'es_CO', 'es', 'es_ES']));
+                    $baseLangs = array_values(array_unique([$metaCreds['language'], 'es_CO', 'es', 'es_ES']));
+                    $stopTemplateRetries = false;
+
                     foreach ($candidateNames as $candName) {
+                        $langCacheKey = !empty($metaCreds['phone_number_id'])
+                            ? $this->buildMetaLangCacheKey($metaCreds['phone_number_id'], $candName)
+                            : null;
+                        $cachedLang = $langCacheKey ? $this->getCachedMetaTemplateLang($langCacheKey) : null;
+                        $langsToTry = $cachedLang
+                            ? array_values(array_unique(array_merge([$cachedLang], $baseLangs)))
+                            : $baseLangs;
+
                         foreach ($langsToTry as $langCode) {
                             $tplRes = $this->sendTemplateViaMetaWithDetails(
                                 phone: $sanitizedPhone,
@@ -620,13 +933,37 @@ class WhatsAppNotificationService
                             );
 
                             if ($tplRes['success']) {
+                                if ($langCacheKey) {
+                                    $this->rememberMetaTemplateLang($langCacheKey, $langCode);
+                                }
                                 return true;
                             }
+
+                            $lastMetaErrorCode = $tplRes['error_code'] ?? null;
+                            $this->lastDispatchError = $tplRes['message'] ?? 'Fallo al entregar plantilla Meta';
+
+                            // Solo reintentar otros idiomas si el error corresponde a plantilla/traducción no encontrada
+                            $isLangOrTemplateNotFound = in_array((int) $lastMetaErrorCode, [132000, 132001, 132007, 132012], true);
+                            if (!$isLangOrTemplateNotFound) {
+                                $stopTemplateRetries = true;
+                                break;
+                            }
+                        }
+
+                        if ($stopTemplateRetries) {
+                            break;
                         }
                     }
 
                     $tplErrMsg = $tplRes['message'] ?? 'falló';
-                    Log::warning("[WhatsApp Meta] Plantilla '{$templateName}' no entregada ({$tplErrMsg}). Intentando plantilla preaprobada de respaldo con link...");
+                    Log::warning("[WhatsApp Meta] Plantilla '{$templateName}' no entregada ({$tplErrMsg}).");
+
+                    // Errores fatales de credenciales, red, sandbox o número no registrado: no desperdiciar tiempo en fallbacks
+                    if (in_array($lastMetaErrorCode, ['MISSING_CREDENTIALS', 'NETWORK_EXCEPTION'], true)
+                        || in_array((int) $lastMetaErrorCode, [190, 131030, 133010], true)) {
+                        $this->sendViaLog($sanitizedPhone, $message);
+                        return false;
+                    }
                 }
 
                 // Estrategia 2: Fallback oficial a confirmacion_cita / reserva_confirmada SOLO para eventos de confirmación de reserva.
@@ -657,7 +994,15 @@ class WhatsAppNotificationService
                     $fallbackLangs = array_values(array_unique([$metaCreds['language'], 'es_CO', 'es', 'es_ES']));
 
                     foreach ($fallbackCandidateNames as $fbName) {
-                        foreach ($fallbackLangs as $fallbackLang) {
+                        $fbCacheKey = !empty($metaCreds['phone_number_id'])
+                            ? $this->buildMetaLangCacheKey($metaCreds['phone_number_id'], $fbName)
+                            : null;
+                        $fbCachedLang = $fbCacheKey ? $this->getCachedMetaTemplateLang($fbCacheKey) : null;
+                        $fbLangsToTry = $fbCachedLang
+                            ? array_values(array_unique(array_merge([$fbCachedLang], $fallbackLangs)))
+                            : $fallbackLangs;
+
+                        foreach ($fbLangsToTry as $fallbackLang) {
                             $fallbackRes = $this->sendTemplateViaMetaWithDetails(
                                 phone: $sanitizedPhone,
                                 templateName: $fbName,
@@ -668,7 +1013,15 @@ class WhatsAppNotificationService
                             );
 
                             if ($fallbackRes['success']) {
+                                if ($fbCacheKey) {
+                                    $this->rememberMetaTemplateLang($fbCacheKey, $fallbackLang);
+                                }
                                 return true;
+                            }
+
+                            $fbCode = $fallbackRes['error_code'] ?? null;
+                            if (!in_array((int) $fbCode, [132000, 132001, 132007, 132012], true)) {
+                                break 2;
                             }
                         }
                     }
@@ -680,6 +1033,7 @@ class WhatsAppNotificationService
                     return true;
                 }
 
+                $this->lastDispatchError = $textRes['message'] ?? $this->lastDispatchError;
                 $this->sendViaLog($sanitizedPhone, $message);
                 return false;
             }
@@ -796,19 +1150,25 @@ class WhatsAppNotificationService
         $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
         $sanitizedPhone = $this->sanitizePhoneNumber($phone);
 
-        // 1. Detectar la URL que realmente está respondiendo
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-        $targetUrl = null;
+        // 1. Detectar la URL que realmente está respondiendo (cacheada en memoria para toda la corrida)
+        $targetUrl = $this->resolvedEvolutionUrl;
 
-        foreach ($candidateUrls as $url) {
-            try {
-                $check = Http::withHeaders(['apikey' => $apiKey])->timeout(3)->get("{$url}/instance/connectionState/{$instance}");
-                if ($check->successful()) {
-                    $targetUrl = $url;
-                    break;
+        if (!$targetUrl) {
+            $candidateUrls = $this->getEvolutionCandidateUrls();
+            foreach ($candidateUrls as $url) {
+                try {
+                    $check = Http::withHeaders(['apikey' => $apiKey])
+                        ->timeout(2)
+                        ->withOptions(['connect_timeout' => 2])
+                        ->get("{$url}/instance/connectionState/{$instance}");
+                    if ($check->successful()) {
+                        $targetUrl = $url;
+                        $this->resolvedEvolutionUrl = $url;
+                        break;
+                    }
+                } catch (\Throwable $e) {
+                    // Siguiente candidato
                 }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
             }
         }
 
@@ -845,17 +1205,26 @@ class WhatsAppNotificationService
             ],
         ];
 
+        // Priorizar la variante que ya funcionó en esta instancia
+        $variantOrder = array_keys($payloadVariants);
+        if ($this->resolvedEvolutionVariantIndex !== null && isset($payloadVariants[$this->resolvedEvolutionVariantIndex])) {
+            $variantOrder = array_values(array_unique(array_merge([$this->resolvedEvolutionVariantIndex], $variantOrder)));
+        }
+
         $lastError = 'No se obtuvo respuesta exitosa de Evolution API';
         $lastStatus = 500;
 
-        foreach ($payloadVariants as $idx => $payload) {
+        foreach ($variantOrder as $idx) {
+            $payload = $payloadVariants[$idx];
             try {
                 $response = Http::withHeaders([
                     'apikey' => $apiKey,
                     'Content-Type' => 'application/json',
-                ])->timeout(25)->post($endpoint, $payload);
+                ])->timeout(10)->withOptions(['connect_timeout' => 4])->post($endpoint, $payload);
 
                 if ($response->successful()) {
+                    $this->resolvedEvolutionUrl = $targetUrl;
+                    $this->resolvedEvolutionVariantIndex = $idx;
                     Log::info("[WhatsApp Evolution] Mensaje enviado a {$sanitizedPhone} vía {$targetUrl} (variante {$idx}): " . substr($message, 0, 50) . "...");
                     return [
                         'success' => true,
@@ -873,11 +1242,21 @@ class WhatsAppNotificationService
                 $lastError = "{$targetUrl} HTTP {$response->status()}: {$errorMsg}";
                 $lastStatus = $response->status();
                 Log::warning("[WhatsApp Evolution] Intento payload variante {$idx} falló en {$endpoint} ({$response->status()}): " . (is_string($body) ? $body : json_encode($body)));
+
+                // Si el error es de autenticación o instancia inexistente, no reintentar más variantes
+                if (in_array($response->status(), [401, 403, 404], true)) {
+                    break;
+                }
             } catch (\Throwable $e) {
                 $lastError = "{$targetUrl}: " . $e->getMessage();
+                $this->resolvedEvolutionUrl = null;
                 Log::warning("[WhatsApp Evolution] Excepción al enviar a {$endpoint}: " . $e->getMessage());
+                // Error de red/timeout contra el servidor: abortar variantes restantes para no multiplicar el bloqueo
+                break;
             }
         }
+
+        $this->lastDispatchError = $lastError;
 
         // Si fallaron los intentos, registrar en log de respaldo
         $this->sendViaLog($sanitizedPhone, $message);
@@ -901,13 +1280,13 @@ class WhatsAppNotificationService
     /**
      * Cliente HTTP optimizado para Meta Graph API (fuerza IPv4 para evitar error cURL 7 en Docker Alpine).
      */
-    protected function metaHttp(?string $token = null, int $timeout = 15): \Illuminate\Http\Client\PendingRequest
+    protected function metaHttp(?string $token = null, int $timeout = 8): \Illuminate\Http\Client\PendingRequest
     {
         $request = Http::acceptJson()
             ->timeout($timeout)
             ->withOptions([
                 'ip_resolve' => 'v4',
-                'connect_timeout' => 8,
+                'connect_timeout' => 4,
             ]);
 
         if (! empty($token)) {
@@ -1543,13 +1922,17 @@ class WhatsAppNotificationService
     public function getTenantCustomTemplates(?Tenant $tenant = null): array
     {
         $file = $this->getCustomTemplatesFilePath($tenant);
+        if (array_key_exists($file, $this->customTemplatesCache)) {
+            return $this->customTemplatesCache[$file];
+        }
+
         if (!file_exists($file)) {
-            return [];
+            return $this->customTemplatesCache[$file] = [];
         }
 
         try {
             $content = file_get_contents($file);
-            return json_decode($content, true) ?: [];
+            return $this->customTemplatesCache[$file] = (json_decode($content, true) ?: []);
         } catch (\Throwable $e) {
             Log::warning("[WhatsApp] Error leyendo plantillas personalizadas: " . $e->getMessage());
             return [];
@@ -1685,6 +2068,7 @@ class WhatsAppNotificationService
         ];
 
         file_put_contents($file, json_encode($allCustom, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        $this->customTemplatesCache[$file] = $allCustom;
 
         $metaResult = null;
         if (!empty($data['sync_to_meta'])) {
@@ -1724,6 +2108,7 @@ class WhatsAppNotificationService
             if (isset($allCustom[$templateKey])) {
                 unset($allCustom[$templateKey]);
                 file_put_contents($file, json_encode($allCustom, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+                $this->customTemplatesCache[$file] = $allCustom;
             }
         }
 

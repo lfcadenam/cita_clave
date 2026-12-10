@@ -26,11 +26,21 @@ class SendAppointmentRemindersCommand extends Command
         {--triggered-by= : ID del usuario que disparó la ejecución manual}';
 
     /**
+     * Estados de cita elegibles para recibir recordatorios programados.
+     *
+     * @var array<int, AppointmentStatus>
+     */
+    public const ELIGIBLE_STATUSES = [
+        AppointmentStatus::CONFIRMED,
+        AppointmentStatus::PENDING_CONFIRMATION,
+    ];
+
+    /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Envía recordatorios (WhatsApp y Email) a clientas con citas confirmadas (Lunes a Viernes para día siguiente, Sábados para siguiente día hábil)';
+    protected $description = 'Envía recordatorios (WhatsApp y Email) a clientas con citas confirmadas o pendientes de confirmación (Lunes a Viernes para día siguiente, Sábados para siguiente día hábil)';
 
     public function __construct(
         protected AppointmentMailNotificationService $mailService,
@@ -108,8 +118,8 @@ class SendAppointmentRemindersCommand extends Command
 
         try {
             $query = Appointment::withoutGlobalScopes()
-                ->with(['tenant', 'service'])
-                ->where('status', AppointmentStatus::CONFIRMED)
+                ->with(['tenant', 'service', 'customer'])
+                ->whereIn('status', self::ELIGIBLE_STATUSES)
                 ->whereDate('appointment_date', $targetDateStr)
                 ->where(function ($q) {
                     $q->where(function ($sub) {
@@ -150,34 +160,29 @@ class SendAppointmentRemindersCommand extends Command
             $sentCount = 0;
             $failedCount = 0;
             $skippedCount = 0;
+            $mailEnabled = $this->mailService->isEnabled();
+
+            // Despacho optimizado por lotes (concurrencia Http::pool para Meta y caché de sesión para Evolution)
+            $waBatchResults = $this->whatsAppService->sendReminders24hBatch($appointments, concurrency: 6);
+            $logsToInsert = [];
 
             foreach ($appointments as $appointment) {
                 $this->line("-> Enviando recordatorio para cita #{$appointment->appointment_number} ({$appointment->client_name} - Tel: {$appointment->client_phone})...");
 
                 $mailSent = false;
-                if (!empty($appointment->client_email)) {
+                if ($mailEnabled && !empty($appointment->client_email)) {
                     $mailSent = $this->mailService->sendReminder24hEmail($appointment);
                 }
 
-                $waSent = false;
-                $waStatus = 'missing_phone';
-                $waError = null;
+                $waResult = $waBatchResults[$appointment->id] ?? [
+                    'sent' => false,
+                    'status' => empty($appointment->client_phone) ? 'missing_phone' : 'failed',
+                    'error' => empty($appointment->client_phone) ? 'Sin teléfono registrado' : 'Sin respuesta del servicio WhatsApp',
+                ];
 
-                if (!empty($appointment->client_phone)) {
-                    try {
-                        $waSent = $this->whatsAppService->sendReminder24h($appointment);
-                        $waStatus = $waSent ? 'sent' : 'failed';
-                        if (!$waSent) {
-                            $waError = 'Fallo al entregar mensaje vía WhatsApp';
-                        }
-                    } catch (\Throwable $e) {
-                        $waSent = false;
-                        $waStatus = 'failed';
-                        $waError = mb_substr($e->getMessage(), 0, 250);
-                    }
-                } else {
-                    $waError = 'Sin teléfono registrado';
-                }
+                $waSent = (bool) $waResult['sent'];
+                $waStatus = (string) $waResult['status'];
+                $waError = $waResult['error'] ? mb_substr((string) $waResult['error'], 0, 250) : null;
 
                 $processedAt = Carbon::now($tz);
                 $updatePayload = [
@@ -188,8 +193,8 @@ class SendAppointmentRemindersCommand extends Command
                 if ($mailSent || $waSent) {
                     $sentCount++;
                     $updatePayload['reminder_24h_sent_at'] = $processedAt;
-                    $appointment->update($updatePayload);
-                    $mailStatus = $this->mailService->isEnabled() ? ($mailSent ? 'Sí' : 'No') : 'Desactivado';
+                    $appointment->updateQuietly($updatePayload);
+                    $mailStatus = $mailEnabled ? ($mailSent ? 'Sí' : 'No') : 'Desactivado';
                     $this->info("   [OK] Recordatorio despachado (Email: {$mailStatus} | WhatsApp: " . ($waSent ? 'Sí' : 'No') . ").");
                 } else {
                     if ($waStatus === 'missing_phone' && empty($appointment->client_email)) {
@@ -197,7 +202,7 @@ class SendAppointmentRemindersCommand extends Command
                     } else {
                         $failedCount++;
                     }
-                    $appointment->update($updatePayload);
+                    $appointment->updateQuietly($updatePayload);
                     $this->warn("   [ERROR] No se pudo enviar el recordatorio para #{$appointment->appointment_number}.");
                 }
 
@@ -206,7 +211,7 @@ class SendAppointmentRemindersCommand extends Command
                         ? $appointment->appointment_date->toDateString()
                         : ($appointment->appointment_date ? (string) $appointment->appointment_date : null);
 
-                    ReminderJobRunLog::create([
+                    $logsToInsert[] = [
                         'reminder_job_run_id' => $jobRun->id,
                         'appointment_id' => $appointment->id,
                         'tenant_id' => $appointment->tenant_id,
@@ -219,10 +224,18 @@ class SendAppointmentRemindersCommand extends Command
                         'appointment_date' => $aptDate,
                         'start_time' => $appointment->start_time ? mb_substr((string) $appointment->start_time, 0, 16) : null,
                         'whatsapp_status' => $waStatus,
-                        'whatsapp_error' => $waError ? mb_substr($waError, 0, 250) : null,
+                        'whatsapp_error' => $waError,
                         'mail_sent' => $mailSent,
                         'notified_at' => $processedAt,
-                    ]);
+                        'created_at' => $processedAt,
+                        'updated_at' => $processedAt,
+                    ];
+                }
+            }
+
+            if (!empty($logsToInsert)) {
+                foreach (array_chunk($logsToInsert, 200) as $logChunk) {
+                    ReminderJobRunLog::insert($logChunk);
                 }
             }
 

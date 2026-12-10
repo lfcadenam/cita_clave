@@ -200,7 +200,7 @@
 
                         <!-- Nota explicativa -->
                         <div class="p-3.5 rounded-xl bg-teal-50 border border-teal-100 text-xs text-teal-800 leading-relaxed">
-                            <strong>¿Cómo funciona?</strong> Cada día a las <strong>{{ $reminderTime }}</strong>, el sistema busca las citas confirmadas del día siguiente (24h de anticipación) y envía un mensaje de WhatsApp interactivo con el resumen del servicio y el botón para confirmar en 1 clic.
+                            <strong>¿Cómo funciona?</strong> Cada día a las <strong>{{ $reminderTime }}</strong>, el sistema busca las citas confirmadas o pendientes de confirmación del día siguiente (24h de anticipación) y envía un mensaje de WhatsApp interactivo con el resumen del servicio y el botón para confirmar en 1 clic.
                         </div>
 
                         <!-- Botón Guardar -->

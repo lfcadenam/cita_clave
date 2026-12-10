@@ -166,13 +166,13 @@ class ReminderSettingsPage extends Page
         $holidayName = $isMondayHoliday ? $holidayService->getHolidayName($nextMonday) : null;
 
         $pendingCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $targetDateStr)
             ->whereNull('reminder_24h_sent_at')
             ->count();
 
         $totalCount = Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $targetDateStr)
             ->count();
 
@@ -187,28 +187,28 @@ class ReminderSettingsPage extends Page
     }
 
     /**
-     * Cantidad de citas confirmadas para mañana
+     * Cantidad de citas elegibles (confirmadas o pendientes de confirmación) para mañana
      */
     public function getPendingTomorrowCountProperty(): int
     {
         $tomorrow = Carbon::tomorrow('America/Bogota')->toDateString();
 
         return Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $tomorrow)
             ->whereNull('reminder_24h_sent_at')
             ->count();
     }
 
     /**
-     * Total de citas confirmadas para mañana
+     * Total de citas elegibles (confirmadas o pendientes de confirmación) para mañana
      */
     public function getTotalTomorrowCountProperty(): int
     {
         $tomorrow = Carbon::tomorrow('America/Bogota')->toDateString();
 
         return Appointment::withoutGlobalScopes()
-            ->where('status', AppointmentStatus::CONFIRMED)
+            ->whereIn('status', \App\Console\Commands\SendAppointmentRemindersCommand::ELIGIBLE_STATUSES)
             ->whereDate('appointment_date', $tomorrow)
             ->count();
     }
