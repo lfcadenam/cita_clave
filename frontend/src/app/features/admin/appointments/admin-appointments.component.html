@@ -228,7 +228,7 @@
         @if (!isEditingAppointment()) {
           <div class="flex flex-col gap-2.5 text-xs">
             <div class="flex justify-between items-center"><span class="text-slate-500">Tratamiento:</span><strong class="text-slate-900">{{ selectedAppointment()!.service.name }}</strong></div>
-            <div class="flex justify-between items-center"><span class="text-slate-500">Fecha y Horario:</span><strong>{{ selectedAppointment()!.date }} ({{ selectedAppointment()!.start_time }} – {{ selectedAppointment()!.end_time }})</strong></div>
+            <div class="flex justify-between items-center"><span class="text-slate-500">Fecha y Horario:</span><strong>{{ selectedAppointment()!.date }} ({{ selectedAppointment()!.start_time | time12h }} – {{ selectedAppointment()!.end_time | time12h }})</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Celular WhatsApp:</span><strong>{{ selectedAppointment()!.client.phone }}</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Total a Pagar:</span><strong class="text-slate-900">{{ formatCurrency(selectedAppointment()!.financials.total_amount) }}</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Abono Recibido:</span><strong class="text-emerald-600">{{ formatCurrency(selectedAppointment()!.financials.deposit_paid) }}</strong></div>

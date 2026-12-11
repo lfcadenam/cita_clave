@@ -44,6 +44,7 @@ import {
   CreateBroadcastPayload
 } from '../../../core/models/admin-whatsapp.models';
 import { PlatformAnalytics, SuperTenant, SuperUser } from '../../../core/models/super-admin.models';
+import { Time12hPipe, formatTime12h } from '../../../core/pipes/time12h.pipe';
 
 export interface CalendarWeekDay {
   date: Date;
@@ -104,7 +105,7 @@ export type AdminSection =
 @Component({
   selector: 'app-appointments-calendar',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, Time12hPipe],
   templateUrl: './appointments-calendar.component.html',
   styleUrls: ['./appointments-calendar.component.css']
 })
@@ -495,7 +496,7 @@ export class AppointmentsCalendarComponent implements OnInit {
         return false;
       }
       if (this.isPastDateTime(this.newApptDate(), this.startTime())) {
-        this.conflictError.set(`No se puede agendar a las ${this.startTime()}: ese horario ya pasó.`);
+        this.conflictError.set(`No se puede agendar a las ${formatTime12h(this.startTime())}: ese horario ya pasó.`);
         return false;
       }
       if (this.timeToMinutes(this.endTime()) <= this.timeToMinutes(this.startTime())) {
@@ -2491,10 +2492,24 @@ export class AppointmentsCalendarComponent implements OnInit {
     const fullPhone = cleanPhone.startsWith('57') ? cleanPhone : `57${cleanPhone}`;
     let msg = `¡Hola ${clientName}! Te saludamos desde ${this.salonTitle()}.`;
     if (date && time && service) {
-      msg += ` Te escribimos respecto a tu cita de ${service} programada para el día ${date} a las ${time}.`;
+      const formattedTime = this.formatTime12hForChat(time);
+      msg += ` Te escribimos respecto a tu cita de ${service} programada para el día ${date} a las ${formattedTime}.`;
     }
     const url = `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
+  }
+
+  private formatTime12hForChat(raw?: string): string {
+    if (!raw) return '';
+    if (/\b(am|pm)\b/i.test(raw)) return raw.replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
+    const parts = raw.split(':');
+    if (parts.length < 2) return raw;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return raw;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 || 12;
+    return `${h12}:${String(m).padStart(2, '0')} ${period}`;
   }
 
   // =========================================================================
@@ -2673,7 +2688,7 @@ export class AppointmentsCalendarComponent implements OnInit {
       this.draggedAppointment.set(null);
       const msg = this.isPastDate(this.selectedDateStr())
         ? 'No se puede mover la cita a una fecha anterior a hoy.'
-        : `No se puede mover la cita a las ${hour24}: ese horario ya pasó.`;
+        : `No se puede mover la cita a las ${formatTime12h(hour24)}: ese horario ya pasó.`;
       this.nuvexNotify.error('Horario no disponible', msg);
       this.loadAppointmentsForCurrentRange();
       return;
@@ -2854,7 +2869,7 @@ export class AppointmentsCalendarComponent implements OnInit {
       this.draggedAppointment.set(null);
       const msg = this.isPastDate(newDate)
         ? 'No se puede mover la cita a una fecha anterior a hoy.'
-        : `No se puede mover la cita a las ${newStartTime}: ese horario ya pasó.`;
+        : `No se puede mover la cita a las ${formatTime12h(newStartTime)}: ese horario ya pasó.`;
       this.nuvexNotify.error('Horario no disponible', msg);
       this.loadAppointmentsForCurrentRange();
       return;
@@ -2891,7 +2906,7 @@ export class AppointmentsCalendarComponent implements OnInit {
         this.draggedAppointment.set(null);
         this.nuvexNotify.success(
           'Cita Reubicada',
-          `La cita de ${apt.client?.name || 'la clienta'} se movió a las ${newStartTime} (${newDate}).`
+          `La cita de ${apt.client?.name || 'la clienta'} se movió a las ${formatTime12h(newStartTime)} (${newDate}).`
         );
         this.loadAppointmentsForCurrentRange();
         this.loadDailySummary();
@@ -3036,7 +3051,7 @@ export class AppointmentsCalendarComponent implements OnInit {
 
     if (this.isPastDateTime(this.editAppointmentDate(), finalStart)) {
       this.isSavingAppointmentEdit.set(false);
-      this.editAppointmentError.set(`No se puede mover la cita a las ${finalStart}: ese horario ya pasó. Por favor selecciona una hora posterior.`);
+      this.editAppointmentError.set(`No se puede mover la cita a las ${formatTime12h(finalStart)}: ese horario ya pasó. Por favor selecciona una hora posterior.`);
       return;
     }
 
@@ -3414,7 +3429,7 @@ export class AppointmentsCalendarComponent implements OnInit {
 
     if (this.isPastDateTime(this.newApptDate(), finalStart)) {
       this.isSavingAppointment.set(false);
-      this.conflictError.set(`No se puede agendar a las ${finalStart}: ese horario ya pasó. Por favor selecciona una hora posterior.`);
+      this.conflictError.set(`No se puede agendar a las ${formatTime12h(finalStart)}: ese horario ya pasó. Por favor selecciona una hora posterior.`);
       return;
     }
 

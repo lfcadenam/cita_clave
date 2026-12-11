@@ -266,7 +266,7 @@ class AppointmentAdminController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => "Conflicto de horario: Ya existe una cita asignada ({$conflict->client_name} de " .
-                        substr($conflict->start_time, 0, 5) . " a " . substr($conflict->end_time, 0, 5) . ").",
+                        Appointment::formatTime12h($conflict->start_time) . " a " . Appointment::formatTime12h($conflict->end_time) . ").",
                     'conflict' => [
                         'id' => $conflict->id,
                         'appointment_number' => $conflict->appointment_number,
@@ -281,7 +281,7 @@ class AppointmentAdminController extends Controller
             // Validar conflicto con bloqueos de horario (que no sean de tipo almuerzo)
             $blockConflict = BlockedSlot::findConflictingNonLunch($date, $startTime, $endTime, $tenantId);
             if ($blockConflict) {
-                $range = substr($blockConflict->start_time, 0, 5) . ' a ' . substr($blockConflict->end_time, 0, 5);
+                $range = Appointment::formatTime12h($blockConflict->start_time) . ' a ' . Appointment::formatTime12h($blockConflict->end_time);
                 return response()->json([
                     'success' => false,
                     'message' => "No se puede agendar la cita: coincide con el horario bloqueado '{$blockConflict->title}' ({$range}).",
@@ -454,7 +454,7 @@ class AppointmentAdminController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => "Conflicto de horario: Ya existe una cita asignada ({$conflict->client_name} de " .
-                        substr($conflict->start_time, 0, 5) . " a " . substr($conflict->end_time, 0, 5) . ").",
+                        Appointment::formatTime12h($conflict->start_time) . " a " . Appointment::formatTime12h($conflict->end_time) . ").",
                     'conflict' => [
                         'id' => $conflict->id,
                         'appointment_number' => $conflict->appointment_number,
@@ -469,7 +469,7 @@ class AppointmentAdminController extends Controller
             $tenantId = $appointment->tenant_id ?? $request->user()?->tenant_id;
             $blockConflict = BlockedSlot::findConflictingNonLunch($date, $startTime, $endTime, $tenantId);
             if ($blockConflict) {
-                $range = substr($blockConflict->start_time, 0, 5) . ' a ' . substr($blockConflict->end_time, 0, 5);
+                $range = Appointment::formatTime12h($blockConflict->start_time) . ' a ' . Appointment::formatTime12h($blockConflict->end_time);
                 return response()->json([
                     'success' => false,
                     'message' => "No se puede mover la cita: coincide con el horario bloqueado '{$blockConflict->title}' ({$range}).",

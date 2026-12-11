@@ -420,6 +420,49 @@ class Appointment extends Model
     }
 
     /**
+     * Formatea una hora (ej. '15:00:00', '09:30') a formato de 12 horas con AM/PM (ej. '3:00 PM', '9:30 AM').
+     */
+    public static function formatTime12h(?string $time): string
+    {
+        if (empty($time)) {
+            return '';
+        }
+
+        $trimmed = trim($time);
+        if (preg_match('/\b(am|pm)\b/i', $trimmed)) {
+            return (string) preg_replace_callback('/\b(am|pm)\b/i', fn ($m) => strtoupper($m[1]), $trimmed);
+        }
+
+        try {
+            return Carbon::parse($trimmed)->format('g:i A');
+        } catch (\Throwable $e) {
+            return substr($trimmed, 0, 5);
+        }
+    }
+
+    public function getFormattedStartTimeAttribute(): string
+    {
+        return self::formatTime12h($this->start_time);
+    }
+
+    public function getFormattedEndTimeAttribute(): string
+    {
+        return self::formatTime12h($this->end_time);
+    }
+
+    public function getFormattedTimeRangeAttribute(): string
+    {
+        $start = $this->formatted_start_time;
+        $end = $this->formatted_end_time;
+
+        if ($start && $end) {
+            return "{$start} - {$end}";
+        }
+
+        return $start ?: $end;
+    }
+
+    /**
      * Estado efectivo de la notificación de recordatorio por WhatsApp.
      * Retorna: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending'
      */

@@ -338,7 +338,7 @@
                         <div class="nuvex-spotlight-meta-item">
                             <span>Próxima atención:</span>
                             @if($next)
-                                <strong class="emerald">{{ substr($next->start_time, 0, 5) }} ({{ \Illuminate\Support\Str::limit($next->client_name, 16) }})</strong>
+                                <strong class="emerald">{{ $next->formatted_start_time }} ({{ \Illuminate\Support\Str::limit($next->client_name, 16) }})</strong>
                             @else
                                 <span>Sin citas pendientes hoy</span>
                             @endif

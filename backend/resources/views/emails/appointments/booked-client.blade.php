@@ -31,7 +31,7 @@
                     <tr>
                         <td style="font-size: 13px; color: #64748b; font-weight: 500;">Fecha y Hora:</td>
                         <td align="right" style="font-size: 14px; color: #0f172a; font-weight: 700;">
-                            {{ $appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '' }} &bull; {{ substr($appointment->start_time, 0, 5) }} - {{ substr($appointment->end_time, 0, 5) }}
+                            {{ $appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '' }} &bull; {{ $appointment->formatted_time_range }}
                         </td>
                     </tr>
                 </table>

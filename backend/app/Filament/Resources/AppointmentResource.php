@@ -733,7 +733,7 @@ class AppointmentResource extends Resource
                         }
                         $clientName = explode(' ', trim($record->client_name))[0];
                         $date = \Carbon\Carbon::parse($record->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-                        $time = substr($record->start_time, 0, 5);
+                        $time = Appointment::formatTime12h($record->start_time);
                         $balance = number_format($record->balance_due, 0, ',', '.');
                         $confirmUrl = url("/reserva/confirmar/{$record->appointment_number}");
 

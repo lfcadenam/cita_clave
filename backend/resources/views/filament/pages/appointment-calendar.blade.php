@@ -1938,7 +1938,7 @@
                                 <h3 class="vet-spotlight-title">Recordatorio</h3>
                                 @if($data['todaySpotlight'])
                                     <p class="vet-spotlight-body" style="margin-top: 8px;">
-                                        {{ $data['todaySpotlight']->service?->name ?? 'Cita programada' }} para {{ $data['todaySpotlight']->client_name }} a las {{ substr($data['todaySpotlight']->start_time, 0, 5) }}
+                                        {{ $data['todaySpotlight']->service?->name ?? 'Cita programada' }} para {{ $data['todaySpotlight']->client_name }} a las {{ $data['todaySpotlight']->formatted_start_time }}
                                     </p>
                                 @else
                                     <p class="vet-spotlight-body" style="margin-top: 8px;">
@@ -1992,7 +1992,7 @@
                                     @endphp
                                     <tr wire:click="selectAppointment({{ $apt->id }})" class="vet-table-row">
                                         <td style="font-weight: 700; color: #334155; white-space: nowrap; font-size: 13px;">
-                                            {{ substr($apt->start_time, 0, 5) }}
+                                            {{ $apt->formatted_start_time }}
                                         </td>
                                         <td>
                                             <div style="display: flex; align-items: center; gap: 10px;">
@@ -2152,9 +2152,9 @@
                                     <div wire:click.stop="selectAppointment({{ $apt->id }})" 
                                          class="vet-event-card"
                                          style="background-color: {{ $theme['bg'] ?? '#f0fdf4' }}; border-left-color: {{ $theme['stripe'] ?? '#00875a' }};"
-                                         title="{{ $apt->service?->name }} • {{ $apt->client_name }} ({{ substr($apt->start_time, 0, 5) }})">
+                                         title="{{ $apt->service?->name }} • {{ $apt->client_name }} ({{ $apt->formatted_start_time }})">
                                         <div class="vet-event-time-client" style="color: {{ $theme['text_title'] ?? '#065f46' }};">
-                                            <span>{{ substr($apt->start_time, 0, 5) }}</span>
+                                            <span>{{ $apt->formatted_start_time }}</span>
                                             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">- {{ $apt->client_name }}</span>
                                         </div>
                                         <div class="vet-event-service" style="color: {{ $theme['text_sub'] ?? '#047857' }};">
@@ -2364,7 +2364,7 @@
                                                          <div wire:click.stop="selectAppointment({{ $apt->id }})" 
                                                              class="salonesgo-event-pill {{ $pillClass }}"
                                                              title="{{ $apt->service?->name }} • {{ $apt->client_name }}">
-                                                            <span style="font-size: 9px; opacity: 0.9;">{{ substr($apt->start_time, 0, 5) }}</span>
+                                                            <span style="font-size: 9px; opacity: 0.9;">{{ $apt->formatted_start_time }}</span>
                                                             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $apt->client_name }}</span>
                                                         </div>
                                                     @endforeach
@@ -2560,7 +2560,7 @@
                                 </div>
                                 <div>
                                     <div style="font-size: 13px; font-weight: 800; color: #0f172a;">
-                                        {{ substr($selectedApt->start_time, 0, 5) }} - {{ substr($selectedApt->end_time, 0, 5) }}
+                                        {{ $selectedApt->formatted_time_range }}
                                     </div>
                                     <div style="font-size: 10px; color: #64748b;">Horario confirmado en agenda</div>
                                 </div>
@@ -2824,7 +2824,7 @@
                                         <!-- Horario y Servicio -->
                                         <div style="display: flex; align-items: center; gap: 10px;">
                                             <div style="background: #e6f7f2; color: #0d9488; font-weight: 900; font-size: 12px; padding: 6px 10px; border-radius: 8px; font-family: monospace;">
-                                                {{ substr($apt->start_time, 0, 5) }} - {{ substr($apt->end_time, 0, 5) }}
+                                                {{ $apt->formatted_time_range }}
                                             </div>
                                             <div>
                                                 <div style="font-weight: 800; font-size: 14px; color: #0f172a;">

@@ -1,4 +1,4 @@
-﻿@extends('portal.layout')
+@extends('portal.layout')
 
 @section('title', 'Consultar mi Cita | Paola Aguilera')
 
@@ -44,7 +44,7 @@
                         </div>
                         <div class="py-3 space-y-2 text-xs">
                             <p><span class="text-slate-400">Servicio:</span> <span class="font-bold text-slate-800">{{ $appointment->service->name }}</span></p>
-                            <p><span class="text-slate-400">Fecha:</span> <span class="font-semibold text-slate-800">{{ $appointment->appointment_date->toDateString() }} ({{ substr($appointment->start_time, 0, 5) }} - {{ substr($appointment->end_time, 0, 5) }})</span></p>
+                            <p><span class="text-slate-400">Fecha:</span> <span class="font-semibold text-slate-800">{{ $appointment->appointment_date->toDateString() }} ({{ $appointment->formatted_time_range }})</span></p>
                             <p><span class="text-slate-400">Saldo en local:</span> <span class="font-bold text-[#2D2327]">${{ number_format($appointment->balance_due, 0, ',', '.') }} COP</span></p>
                         </div>
                         <div class="mt-3 flex gap-2">

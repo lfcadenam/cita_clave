@@ -136,7 +136,7 @@ class AppointmentObserver
                     ? \Carbon\Carbon::parse($origDateRaw)->locale('es')->isoFormat('dddd D [de] MMMM')
                     : '';
                 $origTimeRaw = (string) ($appointment->getOriginal('start_time') ?? '');
-                $oldTime = substr($origTimeRaw, 0, 5);
+                $oldTime = Appointment::formatTime12h($origTimeRaw);
 
                 $this->whatsAppService->sendAppointmentRescheduled($appointment, $oldDateFormatted, $oldTime);
             } catch (\Throwable $e) {

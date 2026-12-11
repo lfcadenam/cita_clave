@@ -75,7 +75,7 @@
                     <tr>
                         <td style="font-size: 13px; color: #64748b; font-weight: 500;">Horario:</td>
                         <td align="right" style="font-size: 14px; color: #0f172a; font-weight: 700;">
-                            {{ substr($appointment->start_time, 0, 5) }} - {{ substr($appointment->end_time, 0, 5) }}
+                            {{ $appointment->formatted_time_range }}
                         </td>
                     </tr>
                 </table>

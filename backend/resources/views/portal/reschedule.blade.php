@@ -1,4 +1,4 @@
-﻿@extends('portal.layout')
+@extends('portal.layout')
 
 @section('title', 'Reagendar Cita #' . $appointment->appointment_number . ' | Paola Aguilera')
 
@@ -39,7 +39,7 @@
             <div class="flex items-center justify-between">
                 <span class="text-slate-500">Horario actual:</span>
                 <span class="font-semibold text-slate-700">
-                    {{ $appointment->appointment_date ? $appointment->appointment_date->translatedFormat('d M Y') : '' }} a las {{ substr($appointment->start_time, 0, 5) }}
+                    {{ $appointment->appointment_date ? $appointment->appointment_date->translatedFormat('d M Y') : '' }} a las {{ $appointment->formatted_start_time }}
                 </span>
             </div>
             <div class="flex items-center justify-between pt-1 border-t border-slate-200 text-emerald-700">

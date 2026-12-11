@@ -372,7 +372,7 @@
                                         <div class="text-slate-400 text-[11px]">{{ $apt->tenant?->name ?? 'Salón' }}</div>
                                     </td>
                                     <td class="py-3 px-3 font-medium text-slate-700">
-                                        {{ \Carbon\Carbon::parse($apt->appointment_date)->format('d/m/Y') }} {{ substr($apt->start_time, 0, 5) }}
+                                        {{ \Carbon\Carbon::parse($apt->appointment_date)->format('d/m/Y') }} {{ $apt->formatted_start_time }}
                                     </td>
                                     <td class="py-3 px-3 text-slate-500">
                                         {{ \Carbon\Carbon::parse($apt->reminder_24h_sent_at)->locale('es')->isoFormat('D MMM, HH:mm') }}

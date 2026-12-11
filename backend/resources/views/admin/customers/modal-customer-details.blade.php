@@ -484,7 +484,7 @@
                                 </td>
                                 <td>
                                     <div>{{ \Carbon\Carbon::parse($appt->appointment_date)->translatedFormat('d M Y') }}</div>
-                                    <div style="font-size: 0.72rem; color: #64748B;">{{ substr($appt->start_time, 0, 5) }} - {{ substr($appt->end_time, 0, 5) }}</div>
+                                    <div style="font-size: 0.72rem; color: #64748B;">{{ $appt->formatted_time_range }}</div>
                                 </td>
                                 <td>
                                     <span style="font-weight: 700; color: #0F172A;" class="dark:text-white">

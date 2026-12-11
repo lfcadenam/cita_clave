@@ -72,7 +72,7 @@
             </div>
             <div class="flex justify-between items-center">
                 <span class="text-slate-500">Horario:</span>
-                <span class="font-bold text-slate-800">{{ substr($appointment->start_time, 0, 5) }} a {{ substr($appointment->end_time, 0, 5) }} ({{ $appointment->service?->formatted_duration ?? '60 min' }})</span>
+                <span class="font-bold text-slate-800">{{ $appointment->formatted_start_time }} a {{ $appointment->formatted_end_time }} ({{ $appointment->service?->formatted_duration ?? '60 min' }})</span>
             </div>
             <div class="flex justify-between items-center pt-2 border-t border-[#EFEAE6]">
                 <span class="text-slate-500">Abono Recibido:</span>
@@ -172,7 +172,7 @@
                     $dateLabel = $appointment->appointment_date
                         ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM')
                         : '';
-                    $timeLabel = substr((string) $appointment->start_time, 0, 5);
+                    $timeLabel = \App\Models\Appointment::formatTime12h($appointment->start_time);
                     $waText = "✅ *¡Asistencia Confirmada!*\n\n"
                         . "🫧Hola {$salonName}, 🤍\n\n"
                         . "✨Confirmo mi asistencia a mi cita:\n\n"
@@ -292,7 +292,7 @@
                             Faltan menos de 24 horas para el inicio de tu cita. Por políticas del estudio, la autocancelación web no está disponible en este lapso y solo puede ser gestionada directamente por la administración.
                         </p>
                         @php
-                            $cancelAdminMsg = rawurlencode("Hola {$salonName}, necesito solicitar la cancelación de mi cita #{$appointment->appointment_number} de {$appointment->service->name} para el día " . ($appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '') . " a las " . substr($appointment->start_time, 0, 5) . ".");
+                            $cancelAdminMsg = rawurlencode("Hola {$salonName}, necesito solicitar la cancelación de mi cita #{$appointment->appointment_number} de {$appointment->service->name} para el día " . ($appointment->appointment_date ? $appointment->appointment_date->format('d/m/Y') : '') . " a las " . \App\Models\Appointment::formatTime12h($appointment->start_time) . ".");
                         @endphp
                         <div class="mt-3">
                             <a href="https://wa.me/{{ $waOwnerPhone }}?text={{ $cancelAdminMsg }}"

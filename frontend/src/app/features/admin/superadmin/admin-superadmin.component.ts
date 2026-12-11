@@ -20,11 +20,12 @@ import {
   RecentAppointmentPreviewItem
 } from '../../../core/services/super-admin.service';
 import { NuvexNotificationService } from '../../../core/services/nuvex-notification.service';
+import { Time12hPipe } from '../../../core/pipes/time12h.pipe';
 
 @Component({
   selector: 'app-admin-superadmin',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, Time12hPipe],
   templateUrl: './admin-superadmin.component.html',
   styleUrls: ['./admin-superadmin.component.css']
 })

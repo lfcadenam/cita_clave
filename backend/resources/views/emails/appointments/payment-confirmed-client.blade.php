@@ -22,7 +22,7 @@
             {{ $appointment->appointment_date ? $appointment->appointment_date->format('l, d \d\e F \d\e Y') : '' }}
         </div>
         <div style="font-size: 16px; font-weight: 700; color: #059669;">
-            {{ substr($appointment->start_time, 0, 5) }} - {{ substr($appointment->end_time, 0, 5) }}
+            {{ $appointment->formatted_time_range }}
         </div>
     </div>
 

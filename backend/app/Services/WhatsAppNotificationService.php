@@ -166,7 +166,7 @@ class WhatsAppNotificationService
             ? trim($appointment->client_name) . " ({$clientNickname})"
             : trim($appointment->client_name);
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM [de] YYYY');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $totalFormatted = number_format($appointment->total_amount, 0, ',', '.');
         $depositFormatted = number_format($appointment->deposit_amount, 0, ',', '.');
         $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
@@ -233,7 +233,7 @@ class WhatsAppNotificationService
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $depositFormatted = number_format($appointment->deposit_amount, 0, ',', '.');
         $balanceFormatted = number_format($appointment->balance_due, 0, ',', '.');
         $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
@@ -314,7 +314,7 @@ class WhatsAppNotificationService
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $bookingUrl = url("/");
 
         $reasonText = $reason ?: 'Cancelada por administración';
@@ -355,7 +355,8 @@ class WhatsAppNotificationService
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
+        $oldTimeFormatted = Appointment::formatTime12h($oldTime);
         $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
 
         $message = "🗓️ *¡Cita Reagendada con Éxito!* Hola {$clientName},\n\n"
@@ -363,7 +364,7 @@ class WhatsAppNotificationService
             . "💅 *Servicio:* {$serviceName}\n"
             . "📅 *Nueva Fecha:* {$dateFormatted}\n"
             . "⏰ *Nuevo Horario:* {$startTime}\n"
-            . "📌 *Horario anterior:* {$oldDate} a las {$oldTime}\n\n"
+            . "📌 *Horario anterior:* {$oldDate} a las {$oldTimeFormatted}\n\n"
             . "Tu abono y reserva se mantienen totalmente vigentes.\n\n"
             . "📄 *Consulta tu voucher digital actualizado:*\n"
             . "{$voucherUrl}\n\n"
@@ -378,10 +379,10 @@ class WhatsAppNotificationService
                 $clientName,
                 $serviceName,
                 "{$dateFormatted} a las {$startTime}",
-                "{$oldDate} a las {$oldTime}",
+                "{$oldDate} a las {$oldTimeFormatted}",
                 $voucherUrl,
             ],
-            extraContext: ['previous_date' => "{$oldDate} a las {$oldTime}"]
+            extraContext: ['previous_date' => "{$oldDate} a las {$oldTimeFormatted}"]
         );
     }
 
@@ -399,7 +400,7 @@ class WhatsAppNotificationService
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $appointmentDate = Carbon::parse($appointment->appointment_date);
         $dateFormatted = $appointmentDate->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr((string) $appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
 
         $isTomorrow = $appointmentDate->isTomorrow();
@@ -756,7 +757,7 @@ class WhatsAppNotificationService
         $appointmentNumber = (string) ($appointment->appointment_number ?? $appointment->id);
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $voucherUrl = url("/reserva/confirmacion/{$appointmentNumber}");
         $isPendingConfirmation = $appointment->status === AppointmentStatus::PENDING_CONFIRMATION;
 
@@ -822,7 +823,7 @@ class WhatsAppNotificationService
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $startTime = substr($appointment->start_time, 0, 5);
+        $startTime = Appointment::formatTime12h($appointment->start_time);
         $voucherUrl = url("/reserva/confirmacion/{$appointment->appointment_number}");
 
         $sentClient = false;
@@ -973,7 +974,7 @@ class WhatsAppNotificationService
                     $apptNum = (string) ($appointment->appointment_number ?? $appointment->id);
                     $clientName = $appointment->getNotificationClientName();
                     $serviceName = $appointment->service?->name ?? 'Servicio';
-                    $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM') . ' a las ' . substr((string) $appointment->start_time, 0, 5);
+                    $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM') . ' a las ' . Appointment::formatTime12h($appointment->start_time);
                     $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
 
                     $fallbackParams = [
@@ -1690,7 +1691,7 @@ class WhatsAppNotificationService
                     'Cami',
                     'Manicura Semipermanente',
                     'viernes 28 de noviembre',
-                    '15:00',
+                    '3:00 PM',
                     'La Belle Nails Bogotá (Bogotá)',
                     'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=xyz123',
                 ],
@@ -1710,7 +1711,7 @@ class WhatsAppNotificationService
                     'Remiendo',
                     'Remiendo',
                     'domingo 29 de noviembre',
-                    '09:00',
+                    '9:00 AM',
                     'La Belle Nails Bogotá • Paola Aguilera (Bogotá)',
                     'https://labellenailsbog.com/reserva/confirmacion/PA-261126-8HZN',
                 ],
@@ -1728,7 +1729,7 @@ class WhatsAppNotificationService
                 'samples' => [
                     'Luisfer',
                     'Limpieza Pedicura',
-                    'domingo 29 de noviembre a las 09:00',
+                    'domingo 29 de noviembre a las 9:00 AM',
                     'Cancelada por administración',
                     'https://labellenailsbog.com',
                 ],
@@ -1765,7 +1766,7 @@ class WhatsAppNotificationService
                     'Luisfer',
                     'Manicura Semipermanente',
                     'domingo 29 de noviembre',
-                    '09:00',
+                    '9:00 AM',
                     'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=xyz123',
                 ],
                 'variable_keys' => ['apodo', 'servicio', 'fecha', 'hora', 'link_confirmacion'],
@@ -1818,7 +1819,7 @@ class WhatsAppNotificationService
                     'Luisfer',
                     'Manicura Semipermanente',
                     'domingo 29 de noviembre',
-                    '09:00',
+                    '9:00 AM',
                     '$50.000 COP',
                     'https://labellenailsbog.com/reserva/confirmacion/PA-261125-ABCD',
                 ],
@@ -1893,7 +1894,7 @@ class WhatsAppNotificationService
             ['key' => 'link_portal', 'label' => 'Enlace para Agendar Cita', 'sample' => 'https://labellenailsbog.com', 'token' => '{{link_portal}}'],
             ['key' => 'servicio', 'label' => 'Servicio / Tratamiento', 'sample' => 'Manicura Semipermanente', 'token' => '{{servicio}}'],
             ['key' => 'fecha', 'label' => 'Fecha de la Cita', 'sample' => 'miércoles 2 de diciembre', 'token' => '{{fecha}}'],
-            ['key' => 'hora', 'label' => 'Hora de la Cita', 'sample' => '10:30', 'token' => '{{hora}}'],
+            ['key' => 'hora', 'label' => 'Hora de la Cita', 'sample' => '10:30 AM', 'token' => '{{hora}}'],
             ['key' => 'fecha_hora', 'label' => 'Fecha y Hora Cita', 'sample' => 'Viernes 28 de Noviembre a las 3:00 PM', 'token' => '{{fecha_hora}}'],
             ['key' => 'abono', 'label' => 'Monto del Abono / Anticipo', 'sample' => '$30.000 COP', 'token' => '{{abono}}'],
             ['key' => 'saldo_restante', 'label' => 'Saldo Restante en Salón', 'sample' => '$25.000 COP', 'token' => '{{saldo_restante}}'],
@@ -2136,7 +2137,7 @@ class WhatsAppNotificationService
         $clientName = $appointment->getNotificationClientName();
         $serviceName = $appointment->service?->name ?? 'Servicio';
         $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
-        $timeFormatted = substr((string) $appointment->start_time, 0, 5);
+        $timeFormatted = Appointment::formatTime12h($appointment->start_time);
         $dateTime = "{$dateFormatted} a las {$timeFormatted}";
         $voucherUrl = url("/reserva/confirmacion/{$apptNum}");
         $deposit = number_format((float) ($appointment->deposit_amount ?? 0), 0, ',', '.');

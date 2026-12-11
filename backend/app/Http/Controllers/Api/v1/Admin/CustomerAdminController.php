@@ -84,7 +84,7 @@ class CustomerAdminController extends Controller
                 'appointment_number' => $apt->appointment_number,
                 'date' => $apt->appointment_date?->toDateString(),
                 'date_formatted' => $apt->appointment_date?->translatedFormat('d M, Y'),
-                'time_range' => substr($apt->start_time, 0, 5) . ' – ' . substr($apt->end_time, 0, 5),
+                'time_range' => \App\Models\Appointment::formatTime12h($apt->start_time) . ' – ' . \App\Models\Appointment::formatTime12h($apt->end_time),
                 'start_time' => substr($apt->start_time, 0, 5),
                 'end_time' => substr($apt->end_time, 0, 5),
                 'service_name' => $apt->service?->name ?? 'Servicio Personalizado',

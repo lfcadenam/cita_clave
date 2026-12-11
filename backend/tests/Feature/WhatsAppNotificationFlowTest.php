@@ -437,6 +437,58 @@ class WhatsAppNotificationFlowTest extends TestCase
             return in_array($tplName, ['confirmacion_cita', 'reserva_confirmada'], true);
         });
     }
+
+    public function test_notifications_format_times_in_12_hour_am_pm_format(): void
+    {
+        $this->assertEquals('9:00 AM', Appointment::formatTime12h('09:00:00'));
+        $this->assertEquals('12:00 PM', Appointment::formatTime12h('12:00:00'));
+        $this->assertEquals('2:30 PM', Appointment::formatTime12h('14:30:00'));
+        $this->assertEquals('12:15 AM', Appointment::formatTime12h('00:15:00'));
+        $this->assertEquals('3:00 PM', Appointment::formatTime12h('3:00 pm'));
+
+        config(['whatsapp.driver' => 'log']);
+        config(['mail.notifications_enabled' => false]);
+
+        $appointment = Appointment::create([
+            'tenant_id' => $this->tenant->id,
+            'service_id' => $this->service->id,
+            'appointment_number' => 'PA-12H-TEST-001',
+            'client_name' => 'Sofía Torres',
+            'client_phone' => '3159998877',
+            'client_email' => 'sofia@ejemplo.com',
+            'appointment_date' => now()->addDays(2)->toDateString(),
+            'start_time' => '14:30:00',
+            'end_time' => '15:30:00',
+            'total_amount' => 100000,
+            'deposit_amount' => 30000,
+            'deposit_paid' => 30000,
+            'balance_due' => 70000,
+            'payment_method' => PaymentMethod::NEQUI_TRANSFER,
+            'status' => AppointmentStatus::CONFIRMED,
+        ]);
+
+        // 1. Verificar parámetros dinámicos de WhatsApp Meta
+        $params = $this->serviceWhatsApp->resolveDynamicTemplateParameters($appointment, 'reminder_24h');
+        $joined = implode(' | ', $params);
+        $this->assertStringContainsString('2:30 PM', $joined);
+        $this->assertStringNotContainsString('14:30', $joined);
+
+        // 2. Verificar correos transaccionales (Asunto + HTML)
+        $reminderMail = new \App\Mail\AppointmentReminder24hClientMail($appointment);
+        $this->assertStringContainsString('2:30 PM', $reminderMail->envelope()->subject);
+        $this->assertStringNotContainsString('14:30', $reminderMail->envelope()->subject);
+
+        $reminderHtml = $reminderMail->render();
+        $this->assertStringContainsString('2:30 PM - 3:30 PM', $reminderHtml);
+        $this->assertStringNotContainsString('14:30', $reminderHtml);
+
+        $bookedAdminHtml = (new \App\Mail\AppointmentBookedAdminMail($appointment))->render();
+        $this->assertStringContainsString('2:30 PM - 3:30 PM', $bookedAdminHtml);
+
+        $bookedClientHtml = (new \App\Mail\AppointmentBookedClientMail($appointment))->render();
+        $this->assertStringContainsString('2:30 PM - 3:30 PM', $bookedClientHtml);
+
+        $paymentConfirmedHtml = (new \App\Mail\AppointmentPaymentConfirmedClientMail($appointment))->render();
+        $this->assertStringContainsString('2:30 PM - 3:30 PM', $paymentConfirmedHtml);
+    }
 }
-
-

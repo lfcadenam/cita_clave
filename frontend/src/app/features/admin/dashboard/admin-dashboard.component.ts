@@ -12,6 +12,7 @@ import {
   getAppointmentStatusLabel
 } from '../../../core/models/appointment-status-presentation';
 import { AdminNavigationService } from '../../../core/services/admin-navigation.service';
+import { Time12hPipe } from '../../../core/pipes/time12h.pipe';
 
 export interface WeeklyActivityDay {
   dayName: string;
@@ -34,7 +35,7 @@ export interface MiniCalendarDay {
 @Component({
   selector: 'app-admin-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule, FormsModule, Time12hPipe],
   templateUrl: './admin-dashboard.component.html',
   styleUrls: ['./admin-dashboard.component.css']
 })
@@ -326,10 +327,24 @@ export class AdminDashboardComponent implements OnInit {
     const fullPhone = cleanPhone.startsWith('57') ? cleanPhone : `57${cleanPhone}`;
     let msg = `¡Hola ${clientName}! Te saludamos desde ${this.salonTitle()}.`;
     if (date && time && service) {
-      msg += ` Te escribimos respecto a tu cita de ${service} programada para el día ${date} a las ${time}.`;
+      const formattedTime = this.formatTime12h(time);
+      msg += ` Te escribimos respecto a tu cita de ${service} programada para el día ${date} a las ${formattedTime}.`;
     }
     const url = `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
+  }
+
+  private formatTime12h(raw?: string): string {
+    if (!raw) return '';
+    if (/\b(am|pm)\b/i.test(raw)) return raw.replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
+    const parts = raw.split(':');
+    if (parts.length < 2) return raw;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return raw;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 || 12;
+    return `${h12}:${String(m).padStart(2, '0')} ${period}`;
   }
 
   openNewAppointmentModal(): void {

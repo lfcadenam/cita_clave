@@ -337,7 +337,7 @@
                                     <span class="nuvex-sa-price-val">${{ number_format($apt->deposit_paid ?? 0, 0, ',', '.') }}</span>
                                 </td>
                                 <td>
-                                    <span class="nuvex-sa-date-val">{{ \Carbon\Carbon::parse($apt->appointment_date)->format('d/m/Y') }} · {{ substr($apt->start_time, 0, 5) }}</span>
+                                    <span class="nuvex-sa-date-val">{{ \Carbon\Carbon::parse($apt->appointment_date)->format('d/m/Y') }} · {{ $apt->formatted_start_time }}</span>
                                 </td>
                                 <td>
                                     @if($apt->status === 'confirmed')

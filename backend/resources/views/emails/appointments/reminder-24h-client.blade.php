@@ -19,7 +19,7 @@
             Horario de tu Cita
         </div>
         <div style="font-size: 26px; font-weight: 900; color: #0d9488; letter-spacing: -0.02em; margin-bottom: 4px;">
-            {{ substr($appointment->start_time, 0, 5) }} - {{ substr($appointment->end_time, 0, 5) }}
+            {{ $appointment->formatted_time_range }}
         </div>
         <div style="font-size: 14px; font-weight: 600; color: #334155;">
             {{ $appointment->appointment_date ? $appointment->appointment_date->format('l, d \d\e F \d\e Y') : 'Mañana' }}

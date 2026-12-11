@@ -640,7 +640,7 @@ class AppointmentBookingController extends Controller
 
         $oldDate = $appointment->appointment_date ? $appointment->appointment_date->toDateString() : '';
         $oldDateFormatted = $appointment->appointment_date ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM') : '';
-        $oldTime = substr($appointment->start_time, 0, 5);
+        $oldTime = Appointment::formatTime12h($appointment->start_time);
 
         $appointment->appointment_date = $newDate->toDateString();
         $appointment->start_time = strlen($newStartTime) === 5 ? $newStartTime . ':00' : $newStartTime;

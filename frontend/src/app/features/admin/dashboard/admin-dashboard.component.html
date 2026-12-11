@@ -221,7 +221,7 @@
           <div class="flex items-center justify-between text-[11px]">
             <span class="font-bold text-slate-300 uppercase tracking-wide">Próximo Turno</span>
             <span class="text-[#00C975] font-black text-xs">
-              {{ spotlightAppointment()?.start_time || '09:00' }} - {{ spotlightAppointment()?.end_time || '10:00' }}
+              {{ (spotlightAppointment()?.start_time || '09:00') | time12h }} - {{ (spotlightAppointment()?.end_time || '10:00') | time12h }}
             </span>
           </div>
 
@@ -474,7 +474,7 @@
                     }
                   </div>
                   <span class="text-[11px] text-slate-500 block truncate mt-0.5">
-                    {{ apt.service.name }} • <span class="font-semibold text-slate-700">{{ apt.date }}</span> ({{ apt.start_time }} - {{ apt.end_time || 'Turno' }})
+                    {{ apt.service.name }} • <span class="font-semibold text-slate-700">{{ apt.date }}</span> ({{ apt.start_time | time12h }} - {{ apt.end_time ? (apt.end_time | time12h) : 'Turno' }})
                   </span>
                 </div>
               </div>

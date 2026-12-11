@@ -277,7 +277,7 @@ class ClientBookingWebController extends Controller
 
         $oldDate = $appointment->appointment_date ? $appointment->appointment_date->toDateString() : '';
         $oldDateFormatted = $appointment->appointment_date ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM') : '';
-        $oldTime = substr($appointment->start_time, 0, 5);
+        $oldTime = Appointment::formatTime12h($appointment->start_time);
 
         // Actualizar datos de fecha y hora
         $appointment->appointment_date = $newDate->toDateString();
@@ -316,7 +316,8 @@ class ClientBookingWebController extends Controller
         }
 
         $newDateReadable = $newDate->locale('es')->isoFormat('dddd D [de] MMMM');
-        $successMsg = "✨ ¡Tu cita ha sido reagendada exitosamente para el {$newDateReadable} a las {$newStartTime}!";
+        $newStartTimeFormatted = Appointment::formatTime12h($newStartTime);
+        $successMsg = "✨ ¡Tu cita ha sido reagendada exitosamente para el {$newDateReadable} a las {$newStartTimeFormatted}!";
 
         return redirect()->route('portal.confirmation', $appointment->appointment_number)
             ->with('status_message', $successMsg);

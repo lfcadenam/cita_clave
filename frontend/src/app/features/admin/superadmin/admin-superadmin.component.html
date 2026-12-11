@@ -246,7 +246,7 @@
                     <span class="font-medium">Cron de Recordatorios (24h)</span>
                   </div>
                   <span class="font-mono text-[11px] font-semibold" [ngClass]="reminderSettings()?.is_enabled ? 'text-emerald-400' : 'text-amber-400'">
-                    {{ reminderSettings()?.is_enabled ? ('Activo (' + reminderTime() + ' COT)') : 'Desactivado' }}
+                    {{ reminderSettings()?.is_enabled ? ('Activo (' + (reminderTime() | time12h) + ' COT)') : 'Desactivado' }}
                   </span>
                 </div>
 
@@ -403,7 +403,7 @@
                       </td>
                       <td class="p-3.5 whitespace-nowrap">
                         <div class="font-semibold text-slate-800">{{ apt.appointment_date }}</div>
-                        <div class="text-[10.5px] font-mono text-slate-400">{{ apt.start_time }}</div>
+                        <div class="text-[10.5px] font-mono text-slate-400">{{ apt.start_time | time12h }}</div>
                       </td>
                       <td class="p-3.5 text-right whitespace-nowrap">
                         <div class="font-bold text-emerald-600">{{ formatCurrency(apt.deposit_paid || 0) }}</div>
@@ -616,7 +616,7 @@
                     }
                   </div>
                   <p class="text-xs text-slate-500 mt-0.5">
-                    Hora programada: <strong class="text-teal-700 font-bold">{{ reminderSettings()?.reminder_time || '10:00' }} (Hora Colombia)</strong> &bull; Zona horaria: America/Bogota (UTC-5)
+                    Hora programada: <strong class="text-teal-700 font-bold">{{ (reminderSettings()?.reminder_time || '10:00') | time12h }} (Hora Colombia)</strong> &bull; Zona horaria: America/Bogota (UTC-5)
                   </p>
                   <div class="flex flex-wrap items-center gap-2 mt-2">
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -663,7 +663,7 @@
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Día Siguiente</span>
                   </div>
                   <p class="text-xs text-slate-600 mt-1">
-                    Corre diariamente de Lunes a Viernes a las <strong class="text-emerald-800 font-bold">{{ reminderSettings()?.reminder_time || '10:00' }}</strong>. Valida y despacha recordatorios para las citas del día siguiente (Martes a Sábado).
+                    Corre diariamente de Lunes a Viernes a las <strong class="text-emerald-800 font-bold">{{ (reminderSettings()?.reminder_time || '10:00') | time12h }}</strong>. Valida y despacha recordatorios para las citas del día siguiente (Martes a Sábado).
                   </p>
                   <div class="mt-2 text-[11px] font-mono text-emerald-700 bg-emerald-100/50 px-2.5 py-1 rounded-md inline-block">
                     php artisan appointments:send-reminders --target=tomorrow
@@ -684,7 +684,7 @@
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">Siguiente Hábil</span>
                   </div>
                   <p class="text-xs text-slate-600 mt-1">
-                    Corre únicamente los Sábados a las <strong class="text-indigo-800 font-bold">{{ reminderSettings()?.reminder_time || '10:00' }}</strong>. Valida citas del Lunes o salta automáticamente al Martes si el lunes es festivo por Ley Emiliani.
+                    Corre únicamente los Sábados a las <strong class="text-indigo-800 font-bold">{{ (reminderSettings()?.reminder_time || '10:00') | time12h }}</strong>. Valida citas del Lunes o salta automáticamente al Martes si el lunes es festivo por Ley Emiliani.
                   </p>
                   <div class="mt-2 text-[11px] font-mono text-indigo-700 bg-indigo-100/50 px-2.5 py-1 rounded-md inline-block">
                     php artisan appointments:send-reminders --target=next-business-day
@@ -787,7 +787,7 @@
 
                     <!-- Explicación -->
                     <div class="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-100 text-[11px] text-teal-800 leading-relaxed">
-                      <strong>¿Cómo funciona?</strong> Cada día a las <strong>{{ reminderTime() }}</strong>, el contenedor del programador (scheduler) busca las citas confirmadas o pendientes de confirmación para el día siguiente y envía el recordatorio por WhatsApp con el enlace de confirmación en 1 toque.
+                      <strong>¿Cómo funciona?</strong> Cada día a las <strong>{{ reminderTime() | time12h }}</strong>, el contenedor del programador (scheduler) busca las citas confirmadas o pendientes de confirmación para el día siguiente y envía el recordatorio por WhatsApp con el enlace de confirmación en 1 toque.
                     </div>
                   </div>
                 </div>
@@ -2067,7 +2067,7 @@
                         <div class="text-[11px] text-indigo-600 font-semibold">{{ notif.tenant_name || 'Salón' }}</div>
                       </td>
                       <td class="p-3.5 font-medium text-slate-700 whitespace-nowrap font-mono">
-                        {{ notif.appointment_date }} {{ notif.start_time ? notif.start_time.substring(0, 5) : '' }}
+                        {{ notif.appointment_date }} {{ notif.start_time ? (notif.start_time | time12h) : '' }}
                       </td>
                       <td class="p-3.5 text-slate-500 whitespace-nowrap">
                         {{ notif.notified_at || '—' }}

@@ -762,7 +762,8 @@ export class BookingComponent implements OnInit {
     if (!res) return '';
     const phone = this.resolveSalonWhatsAppPhone();
     const dateVal = res.booking_date || res.date || '';
-    const msg = `Hola, acabo de reservar mi cita #${res.appointment_number} para ${res.service_name} el día ${dateVal} a las ${res.start_time}. Mi nombre es ${res.client_name}.`;
+    const timeVal = this.formatTime12h(res.start_time);
+    const msg = `Hola, acabo de reservar mi cita #${res.appointment_number} para ${res.service_name} el día ${dateVal} a las ${timeVal}. Mi nombre es ${res.client_name}.`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   }
 

@@ -657,7 +657,7 @@
                 <div class="flex items-center justify-between text-[11px]">
                   <span class="font-bold text-slate-300 uppercase tracking-wide">Próximo Turno</span>
                   <span class="text-[#00C975] font-black text-xs">
-                    {{ spotlightAppointment()?.start_time || '09:00' }} - {{ spotlightAppointment()?.end_time || '10:00' }}
+                    {{ (spotlightAppointment()?.start_time || '09:00') | time12h }} - {{ (spotlightAppointment()?.end_time || '10:00') | time12h }}
                   </span>
                 </div>
 
@@ -899,7 +899,7 @@
                           }
                         </div>
                         <span class="text-[11px] text-slate-500 block truncate mt-0.5">
-                          {{ apt.service.name }} • <span class="font-semibold text-slate-700">{{ apt.date }}</span> ({{ apt.start_time }} - {{ apt.end_time || 'Turno' }})
+                          {{ apt.service.name }} • <span class="font-semibold text-slate-700">{{ apt.date }}</span> ({{ apt.start_time | time12h }} - {{ apt.end_time ? (apt.end_time | time12h) : 'Turno' }})
                         </span>
                       </div>
                     </div>
@@ -1391,7 +1391,7 @@
                                     <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
                                   }
                                 </span>
-                                <span class="text-[8.5px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
+                                <span class="text-[8.5px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time | time12h }}</span>
                               </div>
                             } @else if (item.isCompact) {
                               <div class="flex items-center justify-between text-[10px] font-bold leading-tight truncate">
@@ -1401,7 +1401,7 @@
                                     <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
                                   }
                                 </span>
-                                <span class="text-[9px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
+                                <span class="text-[9px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time | time12h }}</span>
                               </div>
                               <span class="text-[9px] opacity-75 truncate block leading-tight">{{ item.appointment.service.name }}</span>
                             } @else {
@@ -1413,7 +1413,7 @@
                                       <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
                                     }
                                   </span>
-                                  <span class="text-[10px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time }}</span>
+                                  <span class="text-[10px] font-mono opacity-80 shrink-0 ml-1">{{ item.appointment.start_time | time12h }}</span>
                                 </div>
                                 <span class="text-[10px] opacity-75 truncate block mt-0.5 leading-tight">{{ item.appointment.service.name }}</span>
                               </div>
@@ -1464,7 +1464,7 @@
                       <div class="flex flex-col gap-1 mt-1 overflow-hidden">
                         @for (apt of cell.appointments.slice(0, 2); track apt.id) {
                           <div [ngClass]="getStatusBadgeClass(apt.status)" class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate">
-                            {{ apt.start_time }} {{ apt.client.name }}
+                            {{ apt.start_time | time12h }} {{ apt.client.name }}
                             @if (apt.attendance_confirmed_at) {
                               <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
                             }
@@ -1474,9 +1474,9 @@
                           <div 
                             (click)="onBlockedSlotClicked(block, $event)"
                             class="px-1.5 py-0.5 rounded text-[9px] font-bold truncate bg-slate-100 text-slate-600 border border-slate-200/80 flex items-center gap-1 cursor-pointer hover:bg-slate-200/80"
-                            title="🔒 Horario Bloqueado: {{ block.title }} ({{ block.start_time.substring(0, 5) }} - {{ block.end_time.substring(0, 5) }})"
+                            title="🔒 Horario Bloqueado: {{ block.title }} ({{ block.start_time | time12h }} - {{ block.end_time | time12h }})"
                           >
-                            <span class="text-[8px]">🔒</span> {{ block.start_time.substring(0, 5) }} {{ block.title }}
+                            <span class="text-[8px]">🔒</span> {{ block.start_time | time12h }} {{ block.title }}
                           </div>
                         }
                         @if (cell.appointments.length > 2) {
@@ -1546,7 +1546,7 @@
                                   </span>
                                 }
                               </div>
-                              <span class="text-[11px] text-slate-500 block mt-0.5">{{ apt.service.name }} • {{ apt.start_time }} - {{ apt.end_time }}</span>
+                              <span class="text-[11px] text-slate-500 block mt-0.5">{{ apt.service.name }} • {{ apt.start_time | time12h }} - {{ apt.end_time | time12h }}</span>
                             </div>
                             <div class="text-right shrink-0">
                               <span class="text-xs font-bold text-emerald-700 block">{{ formatCurrency(apt.financials.total_amount) }}</span>
@@ -1571,7 +1571,7 @@
                               </span>
                               <div>
                                 <span class="font-bold text-xs text-slate-800 block">{{ slot.title }}</span>
-                                <span class="text-[10px] text-slate-500 font-mono">{{ slot.start_time.substring(0, 5) }} – {{ slot.end_time.substring(0, 5) }} (Bloqueado)</span>
+                                <span class="text-[10px] text-slate-500 font-mono">{{ slot.start_time | time12h }} – {{ slot.end_time | time12h }} (Bloqueado)</span>
                               </div>
                             </div>
                             <div class="text-right shrink-0 flex items-center gap-2">
@@ -4928,7 +4928,7 @@
         @if (!isEditingAppointment()) {
           <div class="flex flex-col gap-2.5 text-xs">
             <div class="flex justify-between items-center"><span class="text-slate-500">Tratamiento:</span><strong class="text-slate-900">{{ selectedAppointment()!.service.name }}</strong></div>
-            <div class="flex justify-between items-center"><span class="text-slate-500">Fecha y Horario:</span><strong>{{ selectedAppointment()!.date }} ({{ selectedAppointment()!.start_time }} – {{ selectedAppointment()!.end_time }})</strong></div>
+            <div class="flex justify-between items-center"><span class="text-slate-500">Fecha y Horario:</span><strong>{{ selectedAppointment()!.date }} ({{ selectedAppointment()!.start_time | time12h }} – {{ selectedAppointment()!.end_time | time12h }})</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Celular WhatsApp:</span><strong>{{ selectedAppointment()!.client.phone }}</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Total a Pagar:</span><strong class="text-slate-900">{{ formatCurrency(selectedAppointment()!.financials.total_amount) }}</strong></div>
             <div class="flex justify-between items-center"><span class="text-slate-500">Abono Recibido:</span><strong class="text-emerald-600">{{ formatCurrency(selectedAppointment()!.financials.deposit_paid) }}</strong></div>

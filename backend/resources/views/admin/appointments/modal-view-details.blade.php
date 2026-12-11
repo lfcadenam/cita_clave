@@ -392,7 +392,7 @@
             <div class="nuvex-detail-schedule">
                 {{ \Carbon\Carbon::parse($appointment->appointment_date)->translatedFormat('l, d \d\e F \d\e Y') }}
                 &nbsp;•&nbsp;
-                {{ substr($appointment->start_time, 0, 5) }} — {{ substr($appointment->end_time, 0, 5) }}
+                {{ $appointment->formatted_time_range }}
             </div>
         </div>
 

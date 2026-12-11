@@ -868,7 +868,7 @@
           </div>
           <div class="flex justify-between">
             <span class="text-stone-500">Fecha y Hora:</span>
-            <span class="font-bold text-[#8E4D5E]">{{ bookingResult()?.booking_date || $any(bookingResult())?.date }} • {{ bookingResult()?.start_time }}</span>
+            <span class="font-bold text-[#8E4D5E]">{{ bookingResult()?.booking_date || $any(bookingResult())?.date }} • {{ formatTime12h(bookingResult()?.start_time) }}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-stone-500">Cliente:</span>
@@ -1060,7 +1060,7 @@
             <div class="space-y-1 text-xs">
               <div class="font-bold text-[#2D2327] leading-snug">{{ apt.service_name || apt.service?.name }}</div>
               <div class="flex items-center justify-between text-[11px] text-stone-500">
-                <span>🗓️ {{ apt.booking_date || apt.date }} • {{ apt.start_time }}</span>
+                <span>🗓️ {{ apt.booking_date || apt.date }} • {{ formatTime12h(apt.start_time) }}</span>
                 <span class="font-semibold text-stone-700">Saldo: ${{ formatPrice(apt.balance_due) }} COP</span>
               </div>
             </div>
@@ -1121,7 +1121,7 @@
           </div>
           <div class="flex justify-between">
             <span class="text-stone-500">Fecha y Hora:</span>
-            <span class="font-bold text-stone-800">{{ lookupResult().booking_date || lookupResult().date }} • {{ lookupResult().start_time }}</span>
+            <span class="font-bold text-stone-800">{{ lookupResult().booking_date || lookupResult().date }} • {{ formatTime12h(lookupResult().start_time) }}</span>
           </div>
           <div class="flex justify-between pt-2 border-t border-stone-100">
             <span class="text-stone-500">Abono Recibido:</span>

@@ -239,7 +239,7 @@
         <div style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px;">
             <div>
                 <div style="font-weight: 800; font-size: 13px; color: #0f172a;">{{ $appointment->service?->name ?? 'Tratamiento Personalizado' }}</div>
-                <div style="font-size: 11px; color: #64748b;">{{ \Carbon\Carbon::parse($appointment->appointment_date)->translatedFormat('d/m/Y') }} &nbsp;•&nbsp; {{ substr($appointment->start_time, 0, 5) }} — {{ substr($appointment->end_time, 0, 5) }}</div>
+                <div style="font-size: 11px; color: #64748b;">{{ \Carbon\Carbon::parse($appointment->appointment_date)->translatedFormat('d/m/Y') }} &nbsp;•&nbsp; {{ $appointment->formatted_time_range }}</div>
             </div>
         </div>
     </div>

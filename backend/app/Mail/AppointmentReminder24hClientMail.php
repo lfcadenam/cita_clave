@@ -20,7 +20,7 @@ class AppointmentReminder24hClientMail extends Mailable
     public function envelope(): Envelope
     {
         $tenantName = $this->appointment->tenant?->displayName ?? 'Estudio Paola Aguilera';
-        $timeStr = substr($this->appointment->start_time, 0, 5);
+        $timeStr = Appointment::formatTime12h($this->appointment->start_time);
         $dateObj = $this->appointment->appointment_date ? \Carbon\Carbon::parse($this->appointment->appointment_date) : null;
         $isTomorrow = $dateObj ? $dateObj->isTomorrow() : true;
         $dayPhrase = $isTomorrow ? 'mañana' : ('el ' . $dateObj->locale('es')->isoFormat('dddd D [de] MMMM'));
@@ -41,7 +41,7 @@ class AppointmentReminder24hClientMail extends Mailable
         $isTomorrow = $dateObj ? $dateObj->isTomorrow() : true;
         $dateFormatted = $dateObj ? $dateObj->format('d/m/Y') : 'mañana';
         $dayWord = $isTomorrow ? "mañana {$dateFormatted}" : ('el ' . $dateObj->locale('es')->isoFormat('dddd D/MM/YYYY'));
-        $timeFormatted = substr($this->appointment->start_time, 0, 5);
+        $timeFormatted = Appointment::formatTime12h($this->appointment->start_time);
 
         $dateHuman = $dateObj ? $dateObj->locale('es')->isoFormat('dddd D [de] MMMM') : $dateFormatted;
         $waPhone = str_starts_with($phoneClean, '57') ? $phoneClean : "57{$phoneClean}";
