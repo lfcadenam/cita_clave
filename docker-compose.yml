@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # -------------------------------------------------------------
   # Base de Datos MySQL 8.0
@@ -6,10 +12,12 @@ services:
     image: mysql:8.0
     container_name: citaclave_db
     restart: unless-stopped
+    logging: *default-logging
     command: >
       --default-authentication-plugin=mysql_native_password
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
+      --performance-schema=OFF
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-SecretRoot2026!}
       MYSQL_DATABASE: ${DB_DATABASE:-citaclave}
@@ -18,10 +26,12 @@ services:
     volumes:
       - citaclave_db_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-SecretRoot2026!}"]
-      interval: 5s
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -u root --silent"]
+      interval: 60s
       timeout: 5s
-      retries: 15
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
     networks:
       - citaclave_net
 
@@ -34,6 +44,7 @@ services:
       dockerfile: docker/php/Dockerfile
     container_name: citaclave_app
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       - path: .env
         required: false
@@ -71,7 +82,8 @@ services:
       dockerfile: docker/php/Dockerfile
     container_name: citaclave_queue
     restart: unless-stopped
-    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+    logging: *default-logging
+    command: php artisan queue:work --sleep=5 --tries=3 --max-time=3600
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
@@ -108,6 +120,7 @@ services:
       dockerfile: docker/php/Dockerfile
     container_name: citaclave_scheduler
     restart: unless-stopped
+    logging: *default-logging
     command: php artisan schedule:work
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -145,6 +158,7 @@ services:
       dockerfile: docker/nginx/Dockerfile
     container_name: citaclave_web
     restart: unless-stopped
+    logging: *default-logging
     environment:
       - VIRTUAL_HOST=${DOMAIN_NAME:-labellenailsbog.com},www.${DOMAIN_NAME:-labellenailsbog.com}
       - VIRTUAL_PORT=80
@@ -152,7 +166,7 @@ services:
       - LETSENCRYPT_HOST=${DOMAIN_NAME:-labellenailsbog.com},www.${DOMAIN_NAME:-labellenailsbog.com}
       - LETSENCRYPT_EMAIL=${ADMIN_EMAIL:-admin@nuvex-tecnologia.com}
     ports:
-      - "${HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
     volumes:
       - backend_storage:/var/www/backend/storage:ro
       - ./docker/nginx/ssl:/etc/nginx/ssl:ro
@@ -175,6 +189,7 @@ services:
       dockerfile: Dockerfile
     container_name: citaclave_landing
     restart: unless-stopped
+    logging: *default-logging
     environment:
       - VIRTUAL_HOST=${LANDING_DOMAIN:-cita-clave.nuvex-tecnologia.com}
       - VIRTUAL_PORT=80
@@ -182,7 +197,7 @@ services:
       - LETSENCRYPT_HOST=${LANDING_DOMAIN:-cita-clave.nuvex-tecnologia.com}
       - LETSENCRYPT_EMAIL=${ADMIN_EMAIL:-admin@nuvex-tecnologia.com}
     ports:
-      - "${LANDING_HTTP_PORT:-8082}:80"
+      - "127.0.0.1:${LANDING_HTTP_PORT:-8082}:80"
     networks:
       - citaclave_net
       - elan_default
