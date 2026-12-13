@@ -889,7 +889,7 @@
                       <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-bold text-xs text-slate-900 truncate">{{ apt.client.name }}</span>
-                          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" [ngClass]="getStatusBadgeClass(apt.status)">
+                          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)">
                             {{ getStatusLabel(apt.status) }}
                           </span>
                           @if (!apt.client.is_new) {
@@ -1463,7 +1463,7 @@
 
                       <div class="flex flex-col gap-1 mt-1 overflow-hidden">
                         @for (apt of cell.appointments.slice(0, 2); track apt.id) {
-                          <div [ngClass]="getStatusBadgeClass(apt.status)" class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate">
+                          <div [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)" class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate">
                             {{ apt.start_time | time12h }} {{ apt.client.name }}
                             @if (apt.attendance_confirmed_at) {
                               <span class="text-teal-700 font-black" title="Asistencia confirmada por WhatsApp" aria-label="Asistencia confirmada por WhatsApp">✓</span>
@@ -1529,7 +1529,7 @@
                             (click)="onAppointmentCardClicked(apt, $event)"
                             class="p-3 rounded-2xl bg-white border border-slate-200/90 hover:border-emerald-500 shadow-2xs hover:shadow-xs cursor-grab active:cursor-grabbing flex items-center justify-between gap-4 min-w-[280px] transition-all"
                             [ngClass]="[
-                              getCalendarStatusClass(apt.status),
+                              getCalendarStatusClass(apt.status, apt.attendance_confirmed_at),
                               draggedAppointment()?.id === apt.id ? 'opacity-40 scale-[0.98] ring-2 ring-[#00C975]' : ''
                             ]"
                             title="Arrastra con el cursor para mover a otra hora"
@@ -1537,7 +1537,7 @@
                             <div>
                               <div class="flex items-center gap-2">
                                 <span class="font-bold text-xs text-slate-900">{{ apt.client.name }}</span>
-                                <span [ngClass]="getStatusBadgeClass(apt.status)" class="text-[9px] font-bold px-1.5 py-0.5 rounded-md">
+                                <span [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)" class="text-[9px] font-bold px-1.5 py-0.5 rounded-md">
                                   {{ getStatusLabel(apt.status) }}
                                 </span>
                                 @if (apt.attendance_confirmed_at) {
@@ -1706,7 +1706,7 @@
                       <span class="text-[10px] text-emerald-600 block">Abono: {{ formatCurrency(apt.financials.deposit_paid) }}</span>
                     </td>
                     <td class="p-3.5">
-                      <span [ngClass]="getStatusBadgeClass(apt.status)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
+                      <span [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
                       @if (apt.attendance_confirmed_at) {
@@ -5774,7 +5774,7 @@
                           {{ apt.service_name }}
                         </h4>
                       </div>
-                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ getStatusBadgeClass(apt.status) }}">
+                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ getStatusBadgeClass(apt.status, apt.attendance_confirmed_at) }}">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
                     </div>

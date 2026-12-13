@@ -96,7 +96,7 @@
                       <span class="text-[10px] text-emerald-600 block">Abono: {{ formatCurrency(apt.financials.deposit_paid) }}</span>
                     </td>
                     <td class="p-3.5">
-                      <span [ngClass]="getStatusBadgeClass(apt.status)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
+                      <span [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)" class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-block">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
                       @if (apt.attendance_confirmed_at) {

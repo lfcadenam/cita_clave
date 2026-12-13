@@ -8,13 +8,26 @@ export interface AppointmentStatusPresentation {
   dotClass: string;
 }
 
+const AMBER_BADGE_CLASS = 'bg-amber-50 text-amber-800 border border-amber-200';
+const AMBER_CALENDAR_CLASS =
+  'bg-amber-50/95 border-amber-300 text-amber-950 border-l-[3px] border-l-amber-500 hover:bg-amber-100/90';
+
+const EMERALD_BADGE_CLASS = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+const EMERALD_CALENDAR_CLASS =
+  'bg-emerald-50/95 border-emerald-300 text-emerald-950 border-l-[3px] border-l-emerald-500 hover:bg-emerald-100/90';
+
+const ATTENDANCE_COLOR_STATUSES = new Set<string>([
+  'PENDING_CONFIRMATION',
+  'CONFIRMED',
+]);
+
 export const APPOINTMENT_STATUS_PRESENTATIONS: AppointmentStatusPresentation[] = [
   {
     status: 'PENDING_CONFIRMATION',
     label: 'Pendiente de confirmación',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
-    calendarClass: 'bg-indigo-50/95 border-indigo-300 text-indigo-950 border-l-[3px] border-l-indigo-500 hover:bg-indigo-100/90',
-    dotClass: 'bg-indigo-500'
+    badgeClass: AMBER_BADGE_CLASS,
+    calendarClass: AMBER_CALENDAR_CLASS,
+    dotClass: 'bg-amber-500'
   },
   {
     status: 'PENDING_DEPOSIT',
@@ -26,15 +39,15 @@ export const APPOINTMENT_STATUS_PRESENTATIONS: AppointmentStatusPresentation[] =
   {
     status: 'PENDING_VERIFICATION',
     label: 'Por verificar',
-    badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
-    calendarClass: 'bg-amber-50/95 border-amber-300 text-amber-950 border-l-[3px] border-l-amber-500 hover:bg-amber-100/90',
-    dotClass: 'bg-amber-500'
+    badgeClass: 'bg-orange-50 text-orange-700 border border-orange-200',
+    calendarClass: 'bg-orange-50/95 border-orange-300 text-orange-950 border-l-[3px] border-l-orange-500 hover:bg-orange-100/90',
+    dotClass: 'bg-orange-500'
   },
   {
     status: 'CONFIRMED',
-    label: 'Confirmada',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-    calendarClass: 'bg-emerald-50/95 border-emerald-300 text-emerald-950 border-l-[3px] border-l-emerald-500 hover:bg-emerald-100/90',
+    label: 'Confirmada por clienta',
+    badgeClass: EMERALD_BADGE_CLASS,
+    calendarClass: EMERALD_CALENDAR_CLASS,
     dotClass: 'bg-emerald-500'
   },
   {
@@ -71,11 +84,29 @@ export function getAppointmentStatusPresentation(status: AppointmentStatus | str
   return APPOINTMENT_STATUS_PRESENTATIONS.find(presentation => presentation.status === status);
 }
 
-export function getAppointmentStatusBadgeClass(status: AppointmentStatus | string): string {
+/**
+ * Las citas agendadas (PENDING_CONFIRMATION / CONFIRMED) se muestran en AMARILLO hasta que la clienta
+ * confirme su asistencia (attendance_confirmed_at != null), momento en el cual cambian a VERDE.
+ * Los demás estados (Pendiente de abono, Por verificar, En atención, Completada, Cancelada, Inasistencia)
+ * conservan su color propio diferenciado.
+ */
+export function getAppointmentStatusBadgeClass(
+  status: AppointmentStatus | string,
+  attendanceConfirmedAt?: string | null
+): string {
+  if (ATTENDANCE_COLOR_STATUSES.has(status)) {
+    return attendanceConfirmedAt ? EMERALD_BADGE_CLASS : AMBER_BADGE_CLASS;
+  }
   return getAppointmentStatusPresentation(status)?.badgeClass || 'bg-slate-100 text-slate-700 border border-slate-200';
 }
 
-export function getAppointmentStatusCalendarClass(status: AppointmentStatus | string): string {
+export function getAppointmentStatusCalendarClass(
+  status: AppointmentStatus | string,
+  attendanceConfirmedAt?: string | null
+): string {
+  if (ATTENDANCE_COLOR_STATUSES.has(status)) {
+    return attendanceConfirmedAt ? EMERALD_CALENDAR_CLASS : AMBER_CALENDAR_CLASS;
+  }
   return getAppointmentStatusPresentation(status)?.calendarClass || 'bg-slate-100/95 border-slate-300 text-slate-700 border-l-[3px] border-l-slate-400 hover:bg-slate-200/90';
 }
 

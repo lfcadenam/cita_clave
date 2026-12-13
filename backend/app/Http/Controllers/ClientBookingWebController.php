@@ -45,12 +45,6 @@ class ClientBookingWebController extends Controller
             ->where('appointment_number', trim($appointmentNumber))
             ->firstOrFail();
 
-        if ($request->boolean('confirmar') && $appointment->status !== AppointmentStatus::CANCELLED) {
-            $appointment->confirmAttendance();
-
-            session()->flash('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
-        }
-
         $nequiConfig = config('payment.nequi');
 
         return view('portal.confirmation', compact('appointment', 'nequiConfig'));
@@ -132,7 +126,8 @@ class ClientBookingWebController extends Controller
     }
 
     /**
-     * Permite a la clienta confirmar su asistencia en 1 clic desde el enlace enviado por WhatsApp (/reserva/confirmar/{appointmentNumber}).
+     * Valida el enlace enviado por WhatsApp (/reserva/confirmar/{appointmentNumber}) y lleva a la clienta
+     * a la pantalla de su cita sin confirmar automáticamente, para que confirme al pulsar el botón.
      */
     public function confirmAttendanceViaLink(Request $request, string $appointmentNumber)
     {
@@ -145,24 +140,33 @@ class ClientBookingWebController extends Controller
             abort(403, 'El enlace de confirmación es inválido o ha expirado.');
         }
 
-        if ($appointment->status !== AppointmentStatus::CANCELLED) {
-            $appointment->confirmAttendance();
-        }
-
-        return redirect()->route('portal.confirmation', $appointment->appointment_number)
-            ->with('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
+        return redirect()->route('portal.confirmation', $appointment->appointment_number);
     }
 
     /**
-     * Permite a la clienta confirmar manualmente su asistencia a la cita desde el botón del portal web.
+     * Confirma la asistencia de la clienta cuando presiona el botón "Confirmar Asistencia".
+     * Soporta llamada AJAX (JSON) para confirmar por debajo y abrir WhatsApp al mismo tiempo.
      */
-    public function confirmAttendance(string $appointmentNumber)
+    public function confirmAttendance(Request $request, string $appointmentNumber)
     {
         $appointment = Appointment::with(['service', 'tenant'])
             ->where('appointment_number', trim($appointmentNumber))
             ->firstOrFail();
 
-        $appointment->confirmAttendance();
+        if ($appointment->status !== AppointmentStatus::CANCELLED) {
+            $appointment->confirmAttendance();
+        }
+
+        $appointment->refresh();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'status' => $appointment->status->value,
+                'attendance_confirmed_at' => $appointment->attendance_confirmed_at?->format('d/m/Y \a \l\a\s h:i A'),
+                'message' => '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.',
+            ]);
+        }
 
         return redirect()->back()->with('status_message', '¡Muchas gracias! Has confirmado tu asistencia para esta cita. Te esperamos puntualmente en nuestro estudio.');
     }

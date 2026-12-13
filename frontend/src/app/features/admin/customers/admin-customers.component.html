@@ -525,7 +525,7 @@
                           {{ apt.service_name }}
                         </h4>
                       </div>
-                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ getStatusBadgeClass(apt.status) }}">
+                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ getStatusBadgeClass(apt.status, apt.attendance_confirmed_at) }}">
                         {{ apt.status_label || getStatusLabel(apt.status) }}
                       </span>
                       @if (apt.attendance_confirmed_at) {

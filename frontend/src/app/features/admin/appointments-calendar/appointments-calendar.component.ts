@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, computed, inject, effect } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
@@ -1088,9 +1088,35 @@ export class AppointmentsCalendarComponent implements OnInit {
     return list.slice(0, 7);
   });
 
+  private liveRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly handleWindowFocus = (): void => {
+    if (!document.hidden) {
+      this.loadAppointmentsForCurrentRange(true, true);
+    }
+  };
+
   ngOnInit(): void {
     this.loadAppointmentsForCurrentRange();
     this.loadDailySummary();
+
+    // Actualización silenciosa en vivo cada 10s para reflejar cambios de estado/color sin recargar
+    this.liveRefreshTimer = setInterval(() => {
+      if (!document.hidden) {
+        this.loadAppointmentsForCurrentRange(true, true);
+      }
+    }, 10000);
+
+    window.addEventListener('focus', this.handleWindowFocus);
+    document.addEventListener('visibilitychange', this.handleWindowFocus);
+  }
+
+  ngOnDestroy(): void {
+    if (this.liveRefreshTimer) {
+      clearInterval(this.liveRefreshTimer);
+      this.liveRefreshTimer = null;
+    }
+    window.removeEventListener('focus', this.handleWindowFocus);
+    document.removeEventListener('visibilitychange', this.handleWindowFocus);
   }
 
   // =========================================================================
@@ -1182,9 +1208,11 @@ export class AppointmentsCalendarComponent implements OnInit {
   // CARGA DE DATOS DESDE LA API REST (CALENDARIO)
   // =========================================================================
 
-  loadAppointmentsForCurrentRange(bypassCache: boolean = false): void {
-    this.isLoading.set(true);
-    this.loadBlockedSlots();
+  loadAppointmentsForCurrentRange(bypassCache: boolean = false, silent: boolean = false): void {
+    if (!silent) {
+      this.isLoading.set(true);
+      this.loadBlockedSlots();
+    }
     let startDate: string;
     let endDate: string;
 
@@ -1217,11 +1245,22 @@ export class AppointmentsCalendarComponent implements OnInit {
     }).subscribe({
       next: (res) => {
         this.appointments.set(res.data);
-        this.isLoading.set(false);
+        const currentSelected = this.selectedAppointment();
+        if (currentSelected) {
+          const updated = res.data.find((a) => a.id === currentSelected.id);
+          if (updated) {
+            this.selectedAppointment.set(updated);
+          }
+        }
+        if (!silent) {
+          this.isLoading.set(false);
+        }
       },
       error: (err) => {
         console.error('Error al cargar citas de la grilla:', err);
-        this.isLoading.set(false);
+        if (!silent) {
+          this.isLoading.set(false);
+        }
       }
     });
   }
@@ -3651,7 +3690,10 @@ export class AppointmentsCalendarComponent implements OnInit {
         const isMicro = h <= 20;
         const isCompact = h > 20 && h <= 36;
 
-        const statusClass = getAppointmentStatusCalendarClass(p.evt.appointment.status);
+        const statusClass = getAppointmentStatusCalendarClass(
+          p.evt.appointment.status,
+          p.evt.appointment.attendance_confirmed_at
+        );
 
         result.push({
           appointment: p.evt.appointment,
@@ -3907,12 +3949,12 @@ export class AppointmentsCalendarComponent implements OnInit {
     }).format(value);
   }
 
-  getStatusBadgeClass(status: AppointmentStatus | string): string {
-    return getAppointmentStatusBadgeClass(status);
+  getStatusBadgeClass(status: AppointmentStatus | string, attendanceConfirmedAt?: string | null): string {
+    return getAppointmentStatusBadgeClass(status, attendanceConfirmedAt);
   }
 
-  getCalendarStatusClass(status: AppointmentStatus | string): string {
-    return getAppointmentStatusCalendarClass(status);
+  getCalendarStatusClass(status: AppointmentStatus | string, attendanceConfirmedAt?: string | null): string {
+    return getAppointmentStatusCalendarClass(status, attendanceConfirmedAt);
   }
 
   getStatusLabel(status: AppointmentStatus | string): string {

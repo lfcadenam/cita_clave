@@ -144,51 +144,90 @@
                         Has confirmado tu asistencia para esta cita el {{ $appointment->attendance_confirmed_at->format('d/m/Y \a \l\a\s h:i A') }}. ¡Te esperamos con gusto!
                     </p>
                 </div>
-            @elseif($appointment->status !== \App\Enums\AppointmentStatus::COMPLETED)
-                <div class="mt-6 p-4 rounded-2xl bg-[#f0fdf4] border border-[#86efac] text-center">
-                    <div class="text-xs font-bold text-[#166534] uppercase tracking-wider mb-1">
-                        ¿Confirmas tu asistencia para el día de tu cita?
-                    </div>
-                    <p class="text-xs text-[#15803d] mb-3">
-                        Ayúdanos a preparar tu espacio confirmando tu asistencia en un solo clic:
-                    </p>
-                    <form action="{{ route('portal.confirm-attendance', $appointment->appointment_number) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="token" value="{{ $appointment->generateSecurityToken() }}">
-                        <button type="submit" class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-[#8E4D5E] text-white hover:bg-[#793E4C] shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer">
-                            <i data-lucide="calendar-check" class="w-4 h-4"></i>
-                            <span>Confirmar Mi Asistencia en Línea</span>
-                        </button>
-                    </form>
-                </div>
             @endif
 
-            <!-- Action Buttons: WhatsApp -->
-            <div class="mt-6 space-y-3">
-                @php
-                    $ownerPhone = preg_replace('/\D/', '', $appointment->tenant?->whatsapp_number ?: ($appointment->tenant?->phone ?: '3106080402'));
-                    $waOwnerPhone = str_starts_with($ownerPhone, '57') ? $ownerPhone : '57' . $ownerPhone;
-                    $serviceLabel = $appointment->service?->name ?? 'Belleza';
-                    $dateLabel = $appointment->appointment_date
-                        ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM')
-                        : '';
-                    $timeLabel = \App\Models\Appointment::formatTime12h($appointment->start_time);
-                    $waText = "✅ *¡Asistencia Confirmada!*\n\n"
-                        . "🫧Hola {$salonName}, 🤍\n\n"
-                        . "✨Confirmo mi asistencia a mi cita:\n\n"
-                        . "👤 *Clienta:* {$appointment->client_name}\n"
-                        . "💅 *Servicio:* {$serviceLabel}\n"
-                        . "📅 *Fecha:* {$dateLabel}\n"
-                        . "⏰ *Hora:* {$timeLabel}\n"                        
-                        . "🫶🏻¡Nos vemos puntualmente!🫶🏻";
-                    $waMsg = rawurlencode($waText);
-                @endphp
-                <a href="https://wa.me/{{ $waOwnerPhone }}?text={{ $waMsg }}"
-                   target="_blank"
-                   class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-[#25d366] text-white hover:bg-[#20bd5a] shadow-md flex items-center justify-center gap-2 transition-colors">
-                    <i data-lucide="message-circle" class="w-4 h-4"></i>
-                    <span>Confirmar Asistencia por WhatsApp a {{ $salonName }}</span>
-                </a>
+            @php
+                $ownerPhone = preg_replace('/\D/', '', $appointment->tenant?->whatsapp_number ?: ($appointment->tenant?->phone ?: '3106080402'));
+                $waOwnerPhone = str_starts_with($ownerPhone, '57') ? $ownerPhone : '57' . $ownerPhone;
+                $serviceLabel = $appointment->service?->name ?? 'Belleza';
+                $dateLabel = $appointment->appointment_date
+                    ? $appointment->appointment_date->locale('es')->isoFormat('dddd D [de] MMMM')
+                    : '';
+                $timeLabel = \App\Models\Appointment::formatTime12h($appointment->start_time);
+                $waText = "✅ *¡Asistencia Confirmada!*\n\n"
+                    . "🫧Hola {$salonName}, 🤍\n\n"
+                    . "✨Confirmo mi asistencia a mi cita:\n\n"
+                    . "👤 *Clienta:* {$appointment->client_name}\n"
+                    . "💅 *Servicio:* {$serviceLabel}\n"
+                    . "📅 *Fecha:* {$dateLabel}\n"
+                    . "⏰ *Hora:* {$timeLabel}\n"
+                    . "🫶🏻¡Nos vemos puntualmente!🫶🏻";
+                $waUrl = "https://api.whatsapp.com/send?phone={$waOwnerPhone}&text=" . rawurlencode($waText);
+            @endphp
+
+            <!-- Confirmar Asistencia (confirma por debajo en BD + abre WhatsApp hacia el salón) -->
+            <div class="mt-6 space-y-3"
+                 x-data="{
+                    confirming: false,
+                    confirmed: {{ $appointment->attendance_confirmed_at ? 'true' : 'false' }},
+                    confirmedAt: @js($appointment->attendance_confirmed_at?->format('d/m/Y \a \l\a\s h:i A')),
+                    waUrl: @js($waUrl),
+                    async confirmAndOpenWhatsApp() {
+                        if (this.confirming) return;
+                        this.confirming = true;
+                        const waWindow = window.open('about:blank', '_blank');
+                        try {
+                            const res = await fetch('{{ route('portal.confirm-attendance', $appointment->appointment_number) }}', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                },
+                                body: JSON.stringify({ token: '{{ $appointment->generateSecurityToken() }}' })
+                            });
+                            if (res.ok) {
+                                const data = await res.json();
+                                this.confirmed = true;
+                                this.confirmedAt = data.attendance_confirmed_at || 'ahora';
+                            }
+                        } catch (e) {
+                            console.error('Error confirmando asistencia:', e);
+                        } finally {
+                            this.confirming = false;
+                            if (waWindow) {
+                                waWindow.location.href = this.waUrl;
+                            } else {
+                                window.location.href = this.waUrl;
+                            }
+                        }
+                    }
+                 }">
+                @if(!$appointment->attendance_confirmed_at && !in_array($appointment->status, [\App\Enums\AppointmentStatus::COMPLETED, \App\Enums\AppointmentStatus::CANCELLED], true))
+                    <div x-show="confirmed" x-cloak class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                        <div class="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 uppercase tracking-wider">
+                            <span>Asistencia Confirmada</span>
+                        </div>
+                        <p class="text-xs text-emerald-700 mt-1">
+                            Has confirmado tu asistencia el <span x-text="confirmedAt"></span>. ¡Te esperamos con gusto!
+                        </p>
+                    </div>
+
+                    <button type="button"
+                            @click="confirmAndOpenWhatsApp()"
+                            :disabled="confirming"
+                            class="w-full py-3.5 px-4 rounded-xl text-xs font-bold bg-[#25d366] text-white hover:bg-[#20bd5a] shadow-md flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60">
+                        <i data-lucide="message-circle" class="w-4 h-4"></i>
+                        <span x-text="confirming ? 'Confirmando asistencia...' : (confirmed ? 'Enviar Confirmación por WhatsApp a {{ $salonName }}' : 'Confirmar Asistencia')"></span>
+                    </button>
+                @else
+                    <a href="{{ $waUrl }}"
+                       target="_blank"
+                       class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-[#25d366] text-white hover:bg-[#20bd5a] shadow-md flex items-center justify-center gap-2 transition-colors">
+                        <i data-lucide="message-circle" class="w-4 h-4"></i>
+                        <span>Enviar Confirmación por WhatsApp a {{ $salonName }}</span>
+                    </a>
+                @endif
             </div>
 
             <!-- Client Cancellation & Reschedule Module -->

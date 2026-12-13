@@ -325,8 +325,8 @@ export class AdminAppointmentsComponent implements OnInit {
     });
   }
 
-  getStatusBadgeClass(status: string): string {
-    return getAppointmentStatusBadgeClass(status);
+  getStatusBadgeClass(status: string, attendanceConfirmedAt?: string | null): string {
+    return getAppointmentStatusBadgeClass(status, attendanceConfirmedAt);
   }
 
   getStatusLabel(status: string): string {

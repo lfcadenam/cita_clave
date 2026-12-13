@@ -314,8 +314,8 @@ export class AdminDashboardComponent implements OnInit {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(amount);
   }
 
-  getStatusBadgeClass(status: string): string {
-    return getAppointmentStatusBadgeClass(status);
+  getStatusBadgeClass(status: string, attendanceConfirmedAt?: string | null): string {
+    return getAppointmentStatusBadgeClass(status, attendanceConfirmedAt);
   }
 
   getStatusLabel(status: string): string {

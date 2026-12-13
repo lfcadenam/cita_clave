@@ -459,7 +459,7 @@
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="font-bold text-xs text-slate-900 truncate">{{ apt.client.name }}</span>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" [ngClass]="getStatusBadgeClass(apt.status)">
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)">
                       {{ getStatusLabel(apt.status) }}
                     </span>
                     @if (apt.attendance_confirmed_at) {
