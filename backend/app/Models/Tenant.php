@@ -24,6 +24,13 @@ class Tenant extends Model implements HasCurrentTenantLabel
         'meta_waba_id',
         'meta_access_token',
         'meta_verify_token',
+        'meta_flow_id',
+        'meta_flow_status',
+        'meta_flow_enabled',
+        'meta_flow_public_key',
+        'meta_flow_private_key',
+        'meta_flow_key_uploaded_at',
+        'whatsapp_welcome_message',
         'email',
         'address',
         'city',
@@ -43,11 +50,18 @@ class Tenant extends Model implements HasCurrentTenantLabel
         'is_active',
     ];
 
+    protected $hidden = [
+        'meta_flow_private_key',
+    ];
+
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
             'max_appointments_per_month' => 'integer',
+            'meta_flow_enabled' => 'boolean',
+            'meta_flow_private_key' => 'encrypted',
+            'meta_flow_key_uploaded_at' => 'datetime',
         ];
     }
 
@@ -125,6 +139,17 @@ class Tenant extends Model implements HasCurrentTenantLabel
         $token = $this->meta_access_token ?: config('whatsapp.meta.access_token');
 
         return ! empty($phoneId) && ! empty($token);
+    }
+
+    /**
+     * Determina si el salón tiene el WhatsApp Flow de agendamiento habilitado y publicado.
+     */
+    public function isMetaFlowConfigured(): bool
+    {
+        return $this->isMetaWhatsAppConfigured()
+            && (bool) $this->meta_flow_enabled
+            && ! empty($this->meta_flow_id)
+            && ! empty($this->meta_flow_private_key);
     }
 }
 

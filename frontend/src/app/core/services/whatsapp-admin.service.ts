@@ -4,6 +4,7 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   WhatsAppSettings,
+  WhatsAppFlowProvisionResponse,
   WhatsAppAccountStatus,
   WhatsAppTemplate,
   WhatsAppTestPayload,
@@ -36,7 +37,7 @@ export class WhatsAppAdminService {
   }
 
   /**
-   * Verificar en vivo la conectividad con Meta Graph API / Evolution API.
+   * Verificar en vivo la conectividad con Meta Graph API.
    */
   checkStatus(): Observable<WhatsAppAccountStatus> {
     return this.http.get<{ success: boolean; account_status: WhatsAppAccountStatus }>(`${this.apiUrl}/status`).pipe(
@@ -75,6 +76,26 @@ export class WhatsAppAdminService {
    */
   sendTest(payload: WhatsAppTestPayload): Observable<WhatsAppTestResponse> {
     return this.http.post<WhatsAppTestResponse>(`${this.apiUrl}/test`, payload);
+  }
+
+  /**
+   * Genera llaves RSA, sube la llave pública a Meta y crea/publica el WhatsApp Flow de agendamiento.
+   */
+  provisionFlow(options: { publish?: boolean; force_new?: boolean } = {}): Observable<WhatsAppFlowProvisionResponse> {
+    return this.http.post<WhatsAppFlowProvisionResponse>(`${this.apiUrl}/flow/provision`, {
+      publish: options.publish ?? true,
+      force_new: options.force_new ?? false
+    });
+  }
+
+  /**
+   * Envía un mensaje de prueba con el botón nativo del WhatsApp Flow al celular indicado.
+   */
+  sendTestFlow(phone: string): Observable<{ success: boolean; message: string; error_code?: string | number | null }> {
+    return this.http.post<{ success: boolean; message: string; error_code?: string | number | null }>(
+      `${this.apiUrl}/flow/test`,
+      { phone }
+    );
   }
 
   /**

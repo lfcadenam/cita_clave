@@ -39,23 +39,8 @@ class WhatsAppAdminController extends Controller
         $service = app(WhatsAppNotificationService::class);
         $resolvedDriver = $driver ?: ($tenant?->whatsapp_driver ?: 'meta');
 
-        if ($resolvedDriver === 'meta') {
+        if ($resolvedDriver !== 'log') {
             return $service->getMetaAccountStatus($tenant);
-        }
-
-        if ($resolvedDriver === 'evolution') {
-            $evoStatus = $service->getEvolutionInstanceStatus();
-            $state = $evoStatus['instance']['state'] ?? $evoStatus['state'] ?? 'disconnected';
-            $isConnected = in_array(strtolower($state), ['open', 'connected']);
-
-            return [
-                'connected' => $isConnected,
-                'state' => $state,
-                'message' => $isConnected ? 'Sesión QR activa en Evolution API.' : "Estado en Evolution API: [{$state}].",
-                'display_phone_number' => $tenant?->whatsapp_number ?? 'Configurado en el celular',
-                'verified_name' => 'Instancia Evolution (' . ($tenant?->slug ?? 'paola_estudio') . ')',
-                'quality_rating' => $isConnected ? 'CONNECTED' : 'DISCONNECTED',
-            ];
         }
 
         return [
@@ -75,16 +60,24 @@ class WhatsAppAdminController extends Controller
     {
         $tenant = $this->getTenant($request);
         $status = $this->checkConnectionInternal($tenant);
+        $flowManager = app(\App\Services\WhatsAppFlowManagerService::class);
 
         return response()->json([
             'success' => true,
             'data' => [
-                'whatsapp_driver' => $tenant?->whatsapp_driver ?: 'meta',
+                'whatsapp_driver' => ($tenant?->whatsapp_driver === 'log') ? 'log' : 'meta',
                 'whatsapp_number' => $tenant?->whatsapp_number ?: '',
                 'meta_phone_number_id' => $tenant?->meta_phone_number_id ?: '',
                 'meta_waba_id' => $tenant?->meta_waba_id ?: '',
                 'meta_access_token' => $tenant?->meta_access_token ?: '',
                 'meta_verify_token' => $tenant?->meta_verify_token ?: 'nuvex_meta_verify_2026',
+                'meta_flow_id' => $tenant?->meta_flow_id ?: '',
+                'meta_flow_status' => $tenant?->meta_flow_status ?: '',
+                'meta_flow_enabled' => (bool) ($tenant?->meta_flow_enabled ?? true),
+                'meta_flow_key_uploaded_at' => $tenant?->meta_flow_key_uploaded_at?->toIso8601String(),
+                'has_flow_keys' => ! empty($tenant?->meta_flow_private_key) && ! empty($tenant?->meta_flow_public_key),
+                'flow_endpoint_url' => $tenant ? $flowManager->getFlowEndpointUrl($tenant) : url('/api/v1/webhooks/whatsapp/flow'),
+                'whatsapp_welcome_message' => $tenant?->whatsapp_welcome_message ?: '',
                 'webhook_url' => url('/api/v1/webhooks/whatsapp'),
                 'salon_name' => $tenant?->name ?? 'Cita Clave',
                 'is_configured' => ! empty($tenant?->meta_phone_number_id) && ! empty($tenant?->meta_access_token),
@@ -94,7 +87,7 @@ class WhatsAppAdminController extends Controller
     }
 
     /**
-     * Verifica en vivo la conectividad con Meta Graph API o Evolution API.
+     * Verifica en vivo la conectividad con Meta Graph API.
      */
     public function checkStatus(Request $request): JsonResponse
     {
@@ -122,24 +115,40 @@ class WhatsAppAdminController extends Controller
         }
 
         $validated = $request->validate([
-            'whatsapp_driver' => 'required|in:meta,evolution,log',
+            'whatsapp_driver' => 'required|in:meta,log',
             'whatsapp_number' => 'nullable|string|max:50',
             'meta_phone_number_id' => 'nullable|string|max:100',
             'meta_waba_id' => 'nullable|string|max:100',
             'meta_access_token' => 'nullable|string',
             'meta_verify_token' => 'nullable|string|max:100',
+            'meta_flow_id' => 'nullable|string|max:100',
+            'meta_flow_enabled' => 'nullable|boolean',
+            'whatsapp_welcome_message' => 'nullable|string|max:1000',
         ]);
 
-        $tenant->update([
+        $updateData = [
             'whatsapp_driver' => $validated['whatsapp_driver'],
             'whatsapp_number' => trim((string) ($validated['whatsapp_number'] ?? '')),
             'meta_phone_number_id' => trim((string) ($validated['meta_phone_number_id'] ?? '')),
             'meta_waba_id' => trim((string) ($validated['meta_waba_id'] ?? '')),
             'meta_access_token' => trim((string) ($validated['meta_access_token'] ?? '')),
             'meta_verify_token' => trim((string) ($validated['meta_verify_token'] ?? '')) ?: 'nuvex_meta_verify_2026',
-        ]);
+        ];
+
+        if (array_key_exists('meta_flow_id', $validated)) {
+            $updateData['meta_flow_id'] = trim((string) ($validated['meta_flow_id'] ?? '')) ?: null;
+        }
+        if (array_key_exists('meta_flow_enabled', $validated)) {
+            $updateData['meta_flow_enabled'] = (bool) $validated['meta_flow_enabled'];
+        }
+        if (array_key_exists('whatsapp_welcome_message', $validated)) {
+            $updateData['whatsapp_welcome_message'] = trim((string) ($validated['whatsapp_welcome_message'] ?? '')) ?: null;
+        }
+
+        $tenant->update($updateData);
 
         $status = $this->checkConnectionInternal($tenant, $validated['whatsapp_driver']);
+        $flowManager = app(\App\Services\WhatsAppFlowManagerService::class);
 
         return response()->json([
             'success' => true,
@@ -151,6 +160,13 @@ class WhatsAppAdminController extends Controller
                 'meta_waba_id' => $tenant->meta_waba_id,
                 'meta_access_token' => $tenant->meta_access_token,
                 'meta_verify_token' => $tenant->meta_verify_token,
+                'meta_flow_id' => $tenant->meta_flow_id ?: '',
+                'meta_flow_status' => $tenant->meta_flow_status ?: '',
+                'meta_flow_enabled' => (bool) $tenant->meta_flow_enabled,
+                'meta_flow_key_uploaded_at' => $tenant->meta_flow_key_uploaded_at?->toIso8601String(),
+                'has_flow_keys' => ! empty($tenant->meta_flow_private_key) && ! empty($tenant->meta_flow_public_key),
+                'flow_endpoint_url' => $flowManager->getFlowEndpointUrl($tenant),
+                'whatsapp_welcome_message' => $tenant->whatsapp_welcome_message ?: '',
                 'webhook_url' => url('/api/v1/webhooks/whatsapp'),
                 'is_configured' => ! empty($tenant->meta_phone_number_id) && ! empty($tenant->meta_access_token),
                 'account_status' => $status,
@@ -317,7 +333,7 @@ class WhatsAppAdminController extends Controller
 
     /**
      * Enviar mensaje de prueba para verificar conectividad con WhatsApp.
-     * Soporta modo plantilla (Meta) y texto libre (24h / Evolution / Log).
+     * Soporta modo plantilla (Meta) y texto libre (ventana 24h / Log).
      */
     public function sendTest(Request $request): JsonResponse
     {
@@ -542,5 +558,98 @@ class WhatsAppAdminController extends Controller
             'total' => count($recent),
             'data' => array_reverse($recent),
         ]);
+    }
+
+    /**
+     * Genera llaves RSA-2048, sube la llave pública a Meta y crea/publica el WhatsApp Flow de agendamiento.
+     */
+    public function provisionFlow(Request $request): JsonResponse
+    {
+        $tenant = $this->getTenant($request);
+        if (! $tenant) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se encontró un salón activo.',
+            ], 404);
+        }
+
+        $tenant->refresh();
+
+        $validated = $request->validate([
+            'publish' => 'nullable|boolean',
+            'force_new' => 'nullable|boolean',
+        ]);
+
+        $flowManager = app(\App\Services\WhatsAppFlowManagerService::class);
+        $res = $flowManager->provisionAndPublishFlow(
+            tenant: $tenant,
+            publish: (bool) ($validated['publish'] ?? true),
+            forceNewFlow: (bool) ($validated['force_new'] ?? false)
+        );
+
+        $tenant->refresh();
+
+        return response()->json([
+            'success' => (bool) ($res['success'] ?? false),
+            'message' => $res['message'] ?? 'Operación completada.',
+            'data' => [
+                'meta_flow_id' => $tenant->meta_flow_id ?: '',
+                'meta_flow_status' => $tenant->meta_flow_status ?: '',
+                'meta_flow_enabled' => (bool) $tenant->meta_flow_enabled,
+                'meta_flow_key_uploaded_at' => $tenant->meta_flow_key_uploaded_at?->toIso8601String(),
+                'has_flow_keys' => ! empty($tenant->meta_flow_private_key) && ! empty($tenant->meta_flow_public_key),
+                'flow_endpoint_url' => $flowManager->getFlowEndpointUrl($tenant),
+            ],
+        ], ($res['success'] ?? false) ? 200 : 422);
+    }
+
+    /**
+     * Envía un mensaje de prueba con el botón del WhatsApp Flow al celular especificado.
+     */
+    public function sendTestFlow(Request $request): JsonResponse
+    {
+        $tenant = $this->getTenant($request);
+        if (! $tenant) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se encontró un salón activo.',
+            ], 404);
+        }
+
+        $tenant->refresh();
+
+        $validated = $request->validate([
+            'phone' => 'required|string|max:30',
+        ]);
+
+        if (empty($tenant->meta_flow_id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Primero debes configurar y publicar el WhatsApp Flow en Meta.',
+            ], 422);
+        }
+
+        $service = app(WhatsAppNotificationService::class);
+        $crypto = app(\App\Services\WhatsAppFlowCryptoService::class);
+        $sanitizedPhone = $service->sanitizePhoneNumber($validated['phone']);
+        $flowToken = $crypto->buildFlowToken($tenant->id, $sanitizedPhone, ['test' => true]);
+
+        $res = $service->sendFlowMessageViaMeta(
+            phone: $sanitizedPhone,
+            flowId: $tenant->meta_flow_id,
+            flowToken: $flowToken,
+            ctaText: (string) config('whatsapp.meta.flows.cta_label', 'Agendar Cita'),
+            body: "🧪 *Prueba de WhatsApp Flow — {$tenant->name}*\n\nToca el botón para probar el formulario nativo de agendamiento en vivo:",
+            tenant: $tenant,
+            header: $tenant->name ?: 'Cita Clave',
+            footer: 'Modo prueba interactivo',
+            mode: strtolower((string) $tenant->meta_flow_status) === 'published' ? 'published' : 'draft'
+        );
+
+        return response()->json([
+            'success' => (bool) ($res['success'] ?? false),
+            'message' => $res['message'] ?? 'Sin respuesta del servicio.',
+            'error_code' => $res['error_code'] ?? null,
+        ], ($res['success'] ?? false) ? 200 : 422);
     }
 }

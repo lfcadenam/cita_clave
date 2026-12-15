@@ -54,7 +54,7 @@ export interface SuperTenant {
   nequi_qr_image?: string | null;
   bold_api_key?: string | null;
   bold_secret_key?: string | null;
-  whatsapp_driver?: 'meta' | 'evolution' | 'log' | string | null;
+  whatsapp_driver?: 'meta' | 'log' | string | null;
   meta_phone_number_id?: string | null;
   meta_waba_id?: string | null;
   meta_verify_token?: string | null;

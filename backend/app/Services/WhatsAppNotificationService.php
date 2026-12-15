@@ -13,36 +13,35 @@ class WhatsAppNotificationService
 {
     protected bool $enabled;
     protected string $driver;
-    protected array $evolutionConfig;
     protected array $metaConfig;
     protected string $adminPhone;
 
     public function __construct()
     {
         $this->enabled = (bool) config('whatsapp.enabled', true);
-        $this->driver = config('whatsapp.driver', 'evolution');
-        $this->evolutionConfig = config('whatsapp.evolution', []);
+        $this->driver = config('whatsapp.driver', 'meta');
         $this->metaConfig = config('whatsapp.meta', []);
         $this->adminPhone = config('whatsapp.admin_phone', '573106080402');
     }
 
     /**
-     * Resuelve el driver activo ('meta', 'evolution', 'log') considerando configuración del Tenant o global.
+     * Resuelve el driver activo ('meta' o 'log') considerando configuración del Tenant o global.
      */
     public function resolveDriver(?Appointment $appointment = null, ?Tenant $tenant = null): string
     {
         $resolvedTenant = $tenant ?? $appointment?->tenant ?? (app()->has('active_tenant') ? app('active_tenant') : null);
 
         if ($resolvedTenant && ! empty($resolvedTenant->whatsapp_driver)) {
-            return strtolower(trim($resolvedTenant->whatsapp_driver));
+            $tenantDriver = strtolower(trim($resolvedTenant->whatsapp_driver));
+            return $tenantDriver === 'log' ? 'log' : 'meta';
         }
 
-        // Si el tenant tiene credenciales de Meta configuradas explícitamente, usar 'meta' si el driver global no fue forzado
         if ($resolvedTenant && ! empty($resolvedTenant->meta_phone_number_id) && ! empty($resolvedTenant->meta_access_token)) {
             return 'meta';
         }
 
-        return strtolower(trim($this->driver ?: 'evolution'));
+        $globalDriver = strtolower(trim($this->driver ?: 'meta'));
+        return $globalDriver === 'log' ? 'log' : 'meta';
     }
 
     /**
@@ -557,7 +556,7 @@ class WhatsAppNotificationService
     }
 
     /**
-     * Orquesta el envío de una notificación de cita adaptándose automáticamente a Meta Cloud API (Plantillas + Texto) o Evolution API.
+     * Orquesta el envío de una notificación de cita vía Meta Cloud API (Plantillas + Texto) o Log local.
      */
     protected function dispatchAppointmentNotification(
         Appointment $appointment,
@@ -684,10 +683,6 @@ class WhatsAppNotificationService
                 return false;
             }
 
-            if ($activeDriver === 'evolution') {
-                return $this->sendViaEvolution($sanitizedPhone, $message);
-            }
-
             return $this->sendViaLog($sanitizedPhone, $message);
         } catch (\Throwable $e) {
             Log::error("[WhatsApp Exception] Error enviando notificación ({$templateKey}) a {$sanitizedPhone}: " . $e->getMessage());
@@ -724,7 +719,6 @@ class WhatsAppNotificationService
         $activeDriver = $this->resolveDriver(null, $tenant);
 
         return match ($activeDriver) {
-            'evolution' => $this->sendViaEvolution($sanitizedPhone, $message),
             'meta' => $this->sendViaMeta($sanitizedPhone, $message, $tenant),
             default => $this->sendViaLog($sanitizedPhone, $message),
         };
@@ -745,10 +739,6 @@ class WhatsAppNotificationService
         $sanitizedPhone = $this->sanitizePhoneNumber($phone);
         $activeDriver = $this->resolveDriver(null, $tenant);
 
-        if ($activeDriver === 'evolution') {
-            return $this->sendViaEvolutionWithDetails($sanitizedPhone, $message);
-        }
-
         if ($activeDriver === 'meta') {
             return $this->sendViaMetaWithDetails($sanitizedPhone, $message, $tenant);
         }
@@ -757,135 +747,6 @@ class WhatsAppNotificationService
         return [
             'success' => $sent,
             'message' => "Mensaje registrado en el log local para +{$sanitizedPhone} (driver: log).",
-        ];
-    }
-
-    /**
-     * Envío a través de Evolution API (Gateway QR / Baileys).
-     */
-    protected function sendViaEvolution(string $phone, string $message): bool
-    {
-        $result = $this->sendViaEvolutionWithDetails($phone, $message);
-        return $result['success'];
-    }
-
-    /**
-     * Obtiene la lista de URLs candidatas ordenadas por probabilidad de éxito.
-     */
-    public function getEvolutionCandidateUrls(): array
-    {
-        $baseUrl = $this->evolutionConfig['base_url'] ?? 'http://host.docker.internal:8085';
-
-        return array_unique(array_filter([
-            'http://host.docker.internal:8085',
-            $baseUrl,
-            str_replace([':8080', ':8085'], ':8085', $baseUrl),
-            str_contains($baseUrl, 'localhost') ? str_replace('localhost', 'host.docker.internal', $baseUrl) : null,
-            'http://localhost:8085',
-            'http://host.docker.internal:8080',
-            'http://localhost:8080',
-        ]));
-    }
-
-    /**
-     * Ejecuta el envío vía Evolution API con soporte dual v1/v2 y diagnóstico detallado.
-     */
-    public function sendViaEvolutionWithDetails(string $phone, string $message): array
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $sanitizedPhone = $this->sanitizePhoneNumber($phone);
-
-        // 1. Detectar la URL que realmente está respondiendo
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-        $targetUrl = null;
-
-        foreach ($candidateUrls as $url) {
-            try {
-                $check = Http::withHeaders(['apikey' => $apiKey])->timeout(3)->get("{$url}/instance/connectionState/{$instance}");
-                if ($check->successful()) {
-                    $targetUrl = $url;
-                    break;
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
-        }
-
-        if (!$targetUrl) {
-            $targetUrl = 'http://host.docker.internal:8085';
-        }
-
-        $endpoint = "{$targetUrl}/message/sendText/{$instance}";
-
-        // 2. Variantes de payload aceptadas por Evolution API v2 y Baileys
-        $payloadVariants = [
-            // Variante 1: Formato directo sin delay artificial (rápido e inmediato)
-            [
-                'number' => $sanitizedPhone,
-                'text' => $message,
-                'linkPreview' => false,
-            ],
-            // Variante 2: Anidado textMessage Evolution API v2
-            [
-                'number' => $sanitizedPhone,
-                'textMessage' => [
-                    'text' => $message,
-                ],
-            ],
-            // Variante 3: Texto plano mínimo
-            [
-                'number' => $sanitizedPhone,
-                'text' => $message,
-            ],
-            // Variante 4: Con sufijo WhatsApp JID
-            [
-                'number' => "{$sanitizedPhone}@s.whatsapp.net",
-                'text' => $message,
-            ],
-        ];
-
-        $lastError = 'No se obtuvo respuesta exitosa de Evolution API';
-        $lastStatus = 500;
-
-        foreach ($payloadVariants as $idx => $payload) {
-            try {
-                $response = Http::withHeaders([
-                    'apikey' => $apiKey,
-                    'Content-Type' => 'application/json',
-                ])->timeout(25)->post($endpoint, $payload);
-
-                if ($response->successful()) {
-                    Log::info("[WhatsApp Evolution] Mensaje enviado a {$sanitizedPhone} vía {$targetUrl} (variante {$idx}): " . substr($message, 0, 50) . "...");
-                    return [
-                        'success' => true,
-                        'message' => "Mensaje enviado exitosamente a +{$sanitizedPhone}.",
-                        'url' => $targetUrl,
-                        'data' => $response->json(),
-                    ];
-                }
-
-                $body = $response->json() ?? $response->body();
-                $errorMsg = is_array($body)
-                    ? ($body['response']['message'][0] ?? $body['message'] ?? $body['error'] ?? json_encode($body))
-                    : (string) $body;
-
-                $lastError = "{$targetUrl} HTTP {$response->status()}: {$errorMsg}";
-                $lastStatus = $response->status();
-                Log::warning("[WhatsApp Evolution] Intento payload variante {$idx} falló en {$endpoint} ({$response->status()}): " . (is_string($body) ? $body : json_encode($body)));
-            } catch (\Throwable $e) {
-                $lastError = "{$targetUrl}: " . $e->getMessage();
-                Log::warning("[WhatsApp Evolution] Excepción al enviar a {$endpoint}: " . $e->getMessage());
-            }
-        }
-
-        // Si fallaron los intentos, registrar en log de respaldo
-        $this->sendViaLog($sanitizedPhone, $message);
-
-        return [
-            'success' => false,
-            'message' => "No se pudo enviar el mensaje. Detalle: {$lastError}",
-            'status' => $lastStatus,
         ];
     }
 
@@ -2198,126 +2059,6 @@ class WhatsAppNotificationService
     }
 
     /**
-     * Consulta el estado de conexión de la instancia en Evolution API.
-     */
-    public function getEvolutionInstanceStatus(): array
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders([
-                    'apikey' => $apiKey,
-                ])->timeout(4)->get("{$url}/instance/connectionState/{$instance}");
-
-                if ($response->successful()) {
-                    return $response->json();
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
-        }
-
-        return ['state' => 'unreachable', 'message' => 'No se pudo conectar a Evolution API en ningún endpoint'];
-    }
-
-    /**
-     * Crea la instancia en Evolution API si aún no existe.
-     */
-    public function createEvolutionInstance(): array
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders([
-                    'apikey' => $apiKey,
-                    'Content-Type' => 'application/json',
-                ])->timeout(8)->post("{$url}/instance/create", [
-                    'instanceName' => $instance,
-                    'qrcode' => true,
-                    'integration' => 'WHATSAPP-BAILEYS',
-                ]);
-
-                if ($response->successful() || $response->status() === 403 || $response->status() === 400) {
-                    return $response->json();
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
-        }
-
-        return ['error' => 'No se pudo conectar con el servicio Evolution API'];
-    }
-
-    /**
-     * Obtiene el código QR en base64 para vincular la instancia.
-     */
-    public function getEvolutionQrCode(): ?string
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders([
-                    'apikey' => $apiKey,
-                ])->timeout(8)->get("{$url}/instance/connect/{$instance}");
-
-                if ($response->successful()) {
-                    $json = $response->json();
-                    $base64 = $json['base64'] 
-                        ?? $json['qrcode']['base64'] 
-                        ?? (is_string($json['qrcode'] ?? null) ? $json['qrcode'] : null);
-
-                    if (!empty($base64)) {
-                        return str_starts_with($base64, 'data:image')
-                            ? $base64
-                            : 'data:image/png;base64,' . $base64;
-                    }
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Obtiene el código de emparejamiento numérico (8 dígitos) para vincular por teléfono sin cámara.
-     */
-    public function getPairingCode(string $phone): ?string
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $sanitizedPhone = $this->sanitizePhoneNumber($phone);
-        $candidateUrls = $this->getEvolutionCandidateUrls();
-
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders([
-                    'apikey' => $apiKey,
-                ])->timeout(8)->get("{$url}/instance/connect/{$instance}?number={$sanitizedPhone}");
-
-                if ($response->successful()) {
-                    $json = $response->json();
-                    return $json['pairingCode'] ?? null;
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Normaliza el número al formato internacional estándar (E.164 sin signo +).
      * Ejemplo para Colombia: 3106080402 -> 573106080402
      */
@@ -2339,48 +2080,357 @@ class WhatsAppNotificationService
     }
 
     /**
-     * Cierra la sesión activa en Evolution API (Logout).
+     * Envía un mensaje interactivo con botones rápidos (máximo 3 botones) vía Meta Cloud API.
+     *
+     * @param array<int, array{id: string, title: string}> $buttons
      */
-    public function logoutEvolutionInstance(): bool
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $candidateUrls = $this->getEvolutionCandidateUrls();
+    public function sendInteractiveButtonsViaMeta(
+        string $phone,
+        string $body,
+        array $buttons,
+        ?Tenant $tenant = null,
+        ?string $header = null,
+        ?string $footer = null
+    ): array {
+        $sanitizedPhone = $this->sanitizePhoneNumber($phone);
 
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders(['apikey' => $apiKey])->timeout(5)->delete("{$url}/instance/logout/{$instance}");
-                if ($response->successful()) {
-                    return true;
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
-            }
+        if (! $this->enabled) {
+            Log::info("[WhatsApp Disabled] Botones interactivos no enviados a +{$sanitizedPhone}: {$body}");
+            return ['success' => true, 'message' => 'WhatsApp deshabilitado (modo simulación).'];
         }
 
-        return false;
+        if ($this->resolveDriver(null, $tenant) !== 'meta') {
+            $btnTitles = implode(' | ', array_map(fn ($b) => "[{$b['title']}]", $buttons));
+            $this->sendViaLog($sanitizedPhone, "{$body}\nBotones: {$btnTitles}");
+            return ['success' => true, 'message' => "Botones interactivos registrados en log para +{$sanitizedPhone}."];
+        }
+
+        $creds = $this->resolveMetaCredentials(null, $tenant);
+        if (empty($creds['phone_number_id']) || empty($creds['access_token'])) {
+            $this->sendViaLog($sanitizedPhone, $body);
+            return [
+                'success' => false,
+                'message' => 'Faltan credenciales de Meta Cloud API.',
+                'error_code' => 'MISSING_CREDENTIALS',
+            ];
+        }
+
+        $formattedButtons = [];
+        foreach (array_slice($buttons, 0, 3) as $btn) {
+            $formattedButtons[] = [
+                'type' => 'reply',
+                'reply' => [
+                    'id' => mb_substr((string) ($btn['id'] ?? ''), 0, 256),
+                    'title' => mb_substr((string) ($btn['title'] ?? 'Opción'), 0, 20),
+                ],
+            ];
+        }
+
+        $interactive = [
+            'type' => 'button',
+            'body' => ['text' => $body],
+            'action' => ['buttons' => $formattedButtons],
+        ];
+
+        if (! empty($header)) {
+            $interactive['header'] = ['type' => 'text', 'text' => mb_substr($header, 0, 60)];
+        }
+        if (! empty($footer)) {
+            $interactive['footer'] = ['text' => mb_substr($footer, 0, 60)];
+        }
+
+        $endpoint = "{$creds['api_url']}/{$creds['phone_number_id']}/messages";
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $sanitizedPhone,
+            'type' => 'interactive',
+            'interactive' => $interactive,
+        ];
+
+        try {
+            $response = $this->metaHttp($creds['access_token'], 15)->post($endpoint, $payload);
+            $json = $response->json() ?? [];
+
+            if ($response->successful()) {
+                $wamid = $json['messages'][0]['id'] ?? 'OK';
+                Log::info("[WhatsApp Meta] Mensaje con botones enviado a +{$sanitizedPhone} (wamid: {$wamid}).");
+                return [
+                    'success' => true,
+                    'message' => "Mensaje interactivo enviado a +{$sanitizedPhone}.",
+                    'wamid' => $wamid,
+                    'data' => $json,
+                ];
+            }
+
+            $parsed = $this->formatMetaError($response->status(), $json);
+            Log::warning("[WhatsApp Meta] Error enviando botones a +{$sanitizedPhone}: {$parsed['message']}");
+            return $parsed;
+        } catch (\Throwable $e) {
+            Log::error("[WhatsApp Meta] Excepción enviando botones a +{$sanitizedPhone}: " . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => 'Excepción de red enviando botones a Meta: ' . $e->getMessage(),
+                'error_code' => 'NETWORK_EXCEPTION',
+            ];
+        }
     }
 
     /**
-     * Elimina por completo la instancia de Evolution API para permitir recrear una limpia desde cero.
+     * Envía un mensaje interactivo de tipo WhatsApp Flow (formulario nativo) vía Meta Cloud API.
      */
-    public function deleteEvolutionInstance(): bool
-    {
-        $apiKey = $this->evolutionConfig['api_key'] ?? 'nuvex_evolution_key_2026';
-        $instance = $this->evolutionConfig['instance_name'] ?? 'paola_estudio';
-        $candidateUrls = $this->getEvolutionCandidateUrls();
+    public function sendFlowMessageViaMeta(
+        string $phone,
+        string $flowId,
+        string $flowToken,
+        string $ctaText,
+        string $body,
+        ?Tenant $tenant = null,
+        ?string $header = null,
+        ?string $footer = null,
+        string $screen = 'SELECT_SERVICE',
+        array $data = [],
+        string $mode = 'published'
+    ): array {
+        $sanitizedPhone = $this->sanitizePhoneNumber($phone);
 
-        foreach ($candidateUrls as $url) {
-            try {
-                $response = Http::withHeaders(['apikey' => $apiKey])->timeout(5)->delete("{$url}/instance/delete/{$instance}");
-                if ($response->successful()) {
-                    return true;
-                }
-            } catch (\Throwable $e) {
-                // Siguiente candidato
+        if (! $this->enabled) {
+            Log::info("[WhatsApp Disabled] Flow {$flowId} no enviado a +{$sanitizedPhone}.");
+            return ['success' => true, 'message' => 'WhatsApp deshabilitado (modo simulación).'];
+        }
+
+        if ($this->resolveDriver(null, $tenant) !== 'meta') {
+            $this->sendViaLog($sanitizedPhone, "[WHATSAPP FLOW {$flowId}] {$body}\nCTA: {$ctaText}");
+            return ['success' => true, 'message' => "Flow {$flowId} registrado en log para +{$sanitizedPhone}."];
+        }
+
+        $creds = $this->resolveMetaCredentials(null, $tenant);
+        if (empty($creds['phone_number_id']) || empty($creds['access_token'])) {
+            $this->sendViaLog($sanitizedPhone, "[WHATSAPP FLOW {$flowId}] {$body}");
+            return [
+                'success' => false,
+                'message' => 'Faltan credenciales de Meta Cloud API.',
+                'error_code' => 'MISSING_CREDENTIALS',
+            ];
+        }
+
+        $parameters = [
+            'flow_message_version' => '3',
+            'flow_token' => $flowToken,
+            'flow_id' => $flowId,
+            'flow_cta' => mb_substr($ctaText, 0, 20),
+            'flow_action' => 'data_exchange',
+        ];
+
+        if ($mode === 'draft') {
+            $parameters['mode'] = 'draft';
+        }
+
+        if (! empty($data)) {
+            $parameters['flow_action_payload'] = [
+                'screen' => $screen,
+                'data' => $data,
+            ];
+        }
+
+        $interactive = [
+            'type' => 'flow',
+            'body' => ['text' => $body],
+            'action' => [
+                'name' => 'flow',
+                'parameters' => $parameters,
+            ],
+        ];
+
+        if (! empty($header)) {
+            $interactive['header'] = ['type' => 'text', 'text' => mb_substr($header, 0, 60)];
+        }
+        if (! empty($footer)) {
+            $interactive['footer'] = ['text' => mb_substr($footer, 0, 60)];
+        }
+
+        $endpoint = "{$creds['api_url']}/{$creds['phone_number_id']}/messages";
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $sanitizedPhone,
+            'type' => 'interactive',
+            'interactive' => $interactive,
+        ];
+
+        try {
+            $response = $this->metaHttp($creds['access_token'], 15)->post($endpoint, $payload);
+            $json = $response->json() ?? [];
+
+            if ($response->successful()) {
+                $wamid = $json['messages'][0]['id'] ?? 'OK';
+                Log::info("[WhatsApp Meta] Flow {$flowId} enviado a +{$sanitizedPhone} (wamid: {$wamid}).");
+                return [
+                    'success' => true,
+                    'message' => "WhatsApp Flow enviado exitosamente a +{$sanitizedPhone} (ID: {$wamid}).",
+                    'wamid' => $wamid,
+                    'data' => $json,
+                ];
+            }
+
+            $parsed = $this->formatMetaError($response->status(), $json);
+            Log::warning("[WhatsApp Meta] Error enviando Flow {$flowId} a +{$sanitizedPhone}: {$parsed['message']}");
+            return $parsed;
+        } catch (\Throwable $e) {
+            Log::error("[WhatsApp Meta] Excepción enviando Flow {$flowId} a +{$sanitizedPhone}: " . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => 'Excepción de red enviando Flow a Meta: ' . $e->getMessage(),
+                'error_code' => 'NETWORK_EXCEPTION',
+            ];
+        }
+    }
+
+    /**
+     * Descarga un archivo multimedia (imagen/PDF de comprobante) enviado por WhatsApp vía Meta Graph API.
+     *
+     * @return array{contents: string, mime_type: string, extension: string}|null
+     */
+    public function downloadMetaMedia(string $mediaId, ?Tenant $tenant = null): ?array
+    {
+        $creds = $this->resolveMetaCredentials(null, $tenant);
+        if (empty($creds['access_token']) || empty($mediaId)) {
+            return null;
+        }
+
+        try {
+            $metaResp = $this->metaHttp($creds['access_token'], 12)
+                ->get("{$creds['api_url']}/{$mediaId}");
+
+            if (! $metaResp->successful()) {
+                Log::warning("[WhatsApp Meta] No se pudo consultar media {$mediaId}: HTTP {$metaResp->status()}");
+                return null;
+            }
+
+            $mediaUrl = $metaResp->json('url');
+            $mimeType = (string) ($metaResp->json('mime_type') ?? 'image/jpeg');
+            if (empty($mediaUrl)) {
+                return null;
+            }
+
+            $fileResp = $this->metaHttp($creds['access_token'], 20)->get($mediaUrl);
+            if (! $fileResp->successful()) {
+                Log::warning("[WhatsApp Meta] No se pudo descargar binario de media {$mediaId}: HTTP {$fileResp->status()}");
+                return null;
+            }
+
+            $extension = match (strtolower(explode(';', $mimeType)[0])) {
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'application/pdf' => 'pdf',
+                default => 'jpg',
+            };
+
+            return [
+                'contents' => $fileResp->body(),
+                'mime_type' => $mimeType,
+                'extension' => $extension,
+            ];
+        } catch (\Throwable $e) {
+            Log::error("[WhatsApp Meta] Excepción descargando media {$mediaId}: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Envía a la administradora el comprobante Nequi recibido por chat con botones rápidos Aprobar/Rechazar.
+     */
+    public function sendAdminDepositReceiptForApproval(Appointment $appointment, ?string $proofPublicUrl = null): bool
+    {
+        $adminPhone = $this->resolveAdminPhone($appointment);
+        if (blank($adminPhone)) {
+            return false;
+        }
+
+        $appointment->loadMissing(['tenant', 'service', 'customer']);
+        $clientName = $appointment->getNotificationClientName();
+        $serviceName = $appointment->service?->name ?? 'Servicio';
+        $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
+        $startTime = substr((string) $appointment->start_time, 0, 5);
+        $depositFormatted = number_format((float) $appointment->deposit_amount, 0, ',', '.');
+        $proofLine = $proofPublicUrl ? "\n🖼️ *Ver comprobante:* {$proofPublicUrl}" : '';
+        $adminUrl = url('/admin/appointments');
+
+        $body = "🧾 *Comprobante Nequi recibido por WhatsApp*\n\n"
+            . "👤 *Clienta:* {$clientName} ({$appointment->client_phone})\n"
+            . "💅 *Servicio:* {$serviceName}\n"
+            . "📅 *Fecha:* {$dateFormatted} a las {$startTime}\n"
+            . "💵 *Abono esperado:* \${$depositFormatted} COP\n"
+            . "🔖 *Cita:* #{$appointment->appointment_number}"
+            . $proofLine
+            . "\n🔗 *Panel:* {$adminUrl}";
+
+        $res = $this->sendInteractiveButtonsViaMeta(
+            phone: $adminPhone,
+            body: $body,
+            buttons: [
+                ['id' => "admin_approve_nequi:{$appointment->appointment_number}", 'title' => '✅ Aprobar Abono'],
+                ['id' => "admin_reject_nequi:{$appointment->appointment_number}", 'title' => '❌ Rechazar'],
+            ],
+            tenant: $appointment->tenant,
+            header: 'Validación de Abono',
+            footer: 'Toca un botón para aprobar o rechazar'
+        );
+
+        if (! ($res['success'] ?? false)) {
+            return $this->sendTextMessageSafe($adminPhone, $body, $appointment->tenant);
+        }
+
+        return true;
+    }
+
+    /**
+     * Notifica a una clienta en Lista de Espera que se acaba de liberar un espacio por cancelación.
+     */
+    public function sendWaitlistSlotAvailableNotification(\App\Models\Waitlist $entry, Appointment $cancelledAppointment): bool
+    {
+        if (blank($entry->client_phone)) {
+            return false;
+        }
+
+        $entry->loadMissing(['service']);
+        $cancelledAppointment->loadMissing(['tenant', 'service']);
+        $tenant = $cancelledAppointment->tenant;
+        $salonName = $tenant?->name ?: 'Cita Clave';
+        $clientFirstName = explode(' ', trim((string) ($entry->client_name ?: 'Clienta')))[0];
+        $serviceName = $entry->service?->name ?? $cancelledAppointment->service?->name ?? 'tu servicio';
+        $dateFormatted = Carbon::parse($cancelledAppointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
+        $startTime = substr((string) $cancelledAppointment->start_time, 0, 5);
+        $bookingUrl = url('/');
+
+        $body = "✨ *¡Se liberó un espacio en {$salonName}!* Hola {$clientFirstName},\n\n"
+            . "Te avisamos primero porque estabas en nuestra lista de espera.\n\n"
+            . "💅 *Servicio:* {$serviceName}\n"
+            . "📅 *Fecha:* {$dateFormatted}\n"
+            . "⏰ *Hora disponible:* {$startTime}\n\n"
+            . "👉 Reserva antes de que se ocupe aquí: {$bookingUrl}\n"
+            . "_O responde *Agendar* para reservar directamente por este chat._";
+
+        if ($tenant && $tenant->isMetaFlowConfigured()) {
+            $crypto = app(WhatsAppFlowCryptoService::class);
+            $flowToken = $crypto->buildFlowToken($tenant->id, $this->sanitizePhoneNumber($entry->client_phone));
+            $res = $this->sendFlowMessageViaMeta(
+                phone: $entry->client_phone,
+                flowId: $tenant->meta_flow_id,
+                flowToken: $flowToken,
+                ctaText: 'Reservar Ahora',
+                body: $body,
+                tenant: $tenant,
+                header: '¡Cupo Disponible!',
+                footer: $salonName,
+                mode: strtolower((string) $tenant->meta_flow_status) === 'published' ? 'published' : 'draft'
+            );
+
+            if ($res['success'] ?? false) {
+                return true;
             }
         }
 
-        return false;
+        return $this->sendTextMessageSafe($entry->client_phone, $body, $tenant);
     }
 }

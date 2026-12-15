@@ -85,7 +85,7 @@ class WhatsAppSettingsPage extends Page
     public function saveSettings(): void
     {
         $this->validate([
-            'whatsapp_driver' => 'required|in:meta,evolution,log',
+            'whatsapp_driver' => 'required|in:meta,log',
             'meta_phone_number_id' => 'nullable|string|max:100',
             'meta_waba_id' => 'nullable|string|max:100',
             'meta_access_token' => 'nullable|string',
@@ -123,28 +123,15 @@ class WhatsAppSettingsPage extends Page
     }
 
     /**
-     * Consulta en vivo contra Meta Graph API o Evolution API el estado del canal.
+     * Consulta en vivo contra Meta Graph API el estado del canal.
      */
     public function checkConnection(): void
     {
         $service = app(WhatsAppNotificationService::class);
         $tenant = $this->getTenant();
 
-        if ($this->whatsapp_driver === 'meta') {
+        if ($this->whatsapp_driver !== 'log') {
             $this->accountStatus = $service->getMetaAccountStatus($tenant);
-        } elseif ($this->whatsapp_driver === 'evolution') {
-            $evoStatus = $service->getEvolutionInstanceStatus();
-            $state = $evoStatus['instance']['state'] ?? $evoStatus['state'] ?? 'disconnected';
-            $isConnected = in_array(strtolower($state), ['open', 'connected']);
-
-            $this->accountStatus = [
-                'connected' => $isConnected,
-                'state' => $state,
-                'message' => $isConnected ? 'Sesión QR activa en Evolution API.' : "Estado en Evolution API: [{$state}].",
-                'display_phone_number' => $tenant?->whatsapp_number ?? 'Configurado en el celular',
-                'verified_name' => 'Instancia Evolution (' . ($tenant?->slug ?? 'paola_estudio') . ')',
-                'quality_rating' => $isConnected ? 'CONNECTED' : 'DISCONNECTED',
-            ];
         } else {
             $this->accountStatus = [
                 'connected' => true,

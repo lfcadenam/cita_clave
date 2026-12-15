@@ -41,6 +41,8 @@ export class AdminWhatsAppSettingsComponent implements OnInit {
   readonly whatsAppTestCustomMessage = signal<string>('');
   readonly whatsAppTestResult = signal<WhatsAppTestResponse | null>(null);
   readonly isSendingWhatsAppTest = signal<boolean>(false);
+  readonly isProvisioningFlow = signal<boolean>(false);
+  readonly isSendingFlowTest = signal<boolean>(false);
 
   whatsAppForm = {
     whatsapp_driver: 'meta',
@@ -48,7 +50,10 @@ export class AdminWhatsAppSettingsComponent implements OnInit {
     meta_phone_number_id: '',
     meta_waba_id: '',
     meta_access_token: '',
-    meta_verify_token: 'nuvex_meta_verify_2026'
+    meta_verify_token: 'nuvex_meta_verify_2026',
+    meta_flow_id: '',
+    meta_flow_enabled: true,
+    whatsapp_welcome_message: ''
   };
 
   ngOnInit(): void {
@@ -63,12 +68,15 @@ export class AdminWhatsAppSettingsComponent implements OnInit {
           this.whatsAppAccountStatus.set(res.account_status);
         }
         this.whatsAppForm = {
-          whatsapp_driver: res.whatsapp_driver || 'meta',
+          whatsapp_driver: res.whatsapp_driver === 'log' ? 'log' : 'meta',
           whatsapp_number: res.whatsapp_number || '',
           meta_phone_number_id: res.meta_phone_number_id || '',
           meta_waba_id: res.meta_waba_id || '',
           meta_access_token: res.meta_access_token || '',
-          meta_verify_token: res.meta_verify_token || 'nuvex_meta_verify_2026'
+          meta_verify_token: res.meta_verify_token || 'nuvex_meta_verify_2026',
+          meta_flow_id: res.meta_flow_id || '',
+          meta_flow_enabled: res.meta_flow_enabled ?? true,
+          whatsapp_welcome_message: res.whatsapp_welcome_message || ''
         };
         if (!this.whatsAppTestPhone().trim()) {
           const defaultPhone = (res.whatsapp_number || '').replace(/\D/g, '');
@@ -105,7 +113,10 @@ export class AdminWhatsAppSettingsComponent implements OnInit {
       meta_phone_number_id: this.whatsAppForm.meta_phone_number_id,
       meta_waba_id: this.whatsAppForm.meta_waba_id,
       meta_access_token: this.whatsAppForm.meta_access_token.trim(),
-      meta_verify_token: this.whatsAppForm.meta_verify_token
+      meta_verify_token: this.whatsAppForm.meta_verify_token,
+      meta_flow_id: this.whatsAppForm.meta_flow_id.trim(),
+      meta_flow_enabled: this.whatsAppForm.meta_flow_enabled,
+      whatsapp_welcome_message: this.whatsAppForm.whatsapp_welcome_message.trim()
     };
 
     this.whatsappService.updateSettings(payload).subscribe({
@@ -212,6 +223,41 @@ export class AdminWhatsAppSettingsComponent implements OnInit {
         if (errData.account_status) {
           this.whatsAppAccountStatus.set(errData.account_status);
         }
+      }
+    });
+  }
+
+  provisionWhatsAppFlow(forceNew: boolean = false): void {
+    this.isProvisioningFlow.set(true);
+    this.whatsappService.provisionFlow({ publish: true, force_new: forceNew }).subscribe({
+      next: (res) => {
+        this.isProvisioningFlow.set(false);
+        this.nuvexNotify.success('WhatsApp Flow Publicado', res.message || 'El formulario nativo de agendamiento quedó activo en Meta.');
+        this.loadWhatsAppSettings();
+      },
+      error: (err) => {
+        this.isProvisioningFlow.set(false);
+        this.nuvexNotify.error('Error al Aprovisionar Flow', err?.error?.message || 'No se pudo configurar el WhatsApp Flow en Meta.');
+      }
+    });
+  }
+
+  sendWhatsAppFlowTest(): void {
+    const phone = this.whatsAppTestPhone().trim();
+    if (!phone) {
+      this.nuvexNotify.warning('Número Requerido', 'Ingresa un celular de prueba en el panel derecho para enviar el WhatsApp Flow.');
+      return;
+    }
+
+    this.isSendingFlowTest.set(true);
+    this.whatsappService.sendTestFlow(phone).subscribe({
+      next: (res) => {
+        this.isSendingFlowTest.set(false);
+        this.nuvexNotify.success('Flow Enviado', res.message || 'Revisa tu WhatsApp y toca el botón Agendar Cita.');
+      },
+      error: (err) => {
+        this.isSendingFlowTest.set(false);
+        this.nuvexNotify.error('Error enviando Flow', err?.error?.message || 'No se pudo enviar el Flow de prueba.');
       }
     });
   }

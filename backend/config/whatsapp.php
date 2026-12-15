@@ -3,23 +3,16 @@
 return [
     /*
     |--------------------------------------------------------------------------
-    | WhatsApp Notifications Configuration
+    | WhatsApp Notifications & Automation Configuration (Meta Cloud API)
     |--------------------------------------------------------------------------
     */
 
     'enabled' => env('WHATSAPP_ENABLED', true),
-    
-    // Drivers: 'evolution' (Gateway QR Baileys), 'meta' (WhatsApp Cloud API), 'log' (desarrollo local / tests)
-    'driver' => env('WHATSAPP_DRIVER', 'evolution'),
+
+    // Drivers soportados: 'meta' (WhatsApp Cloud API oficial), 'log' (desarrollo local / tests)
+    'driver' => env('WHATSAPP_DRIVER', 'meta'),
 
     'admin_phone' => env('WHATSAPP_ADMIN_PHONE', '573106080402'),
-
-    // Configuración para Evolution API (Gateway QR Baileys - Sin costo)
-    'evolution' => [
-        'base_url' => rtrim(env('EVOLUTION_API_URL', 'http://host.docker.internal:8085'), '/'),
-        'api_key' => env('EVOLUTION_API_KEY', 'nuvex_evolution_key_2026'),
-        'instance_name' => env('EVOLUTION_INSTANCE_NAME', 'paola_estudio'),
-    ],
 
     // Configuración para Meta Cloud API (API Oficial de WhatsApp Business)
     'meta' => [
@@ -31,6 +24,15 @@ return [
         'app_secret' => env('WHATSAPP_APP_SECRET', ''),
         'language' => env('WHATSAPP_META_LANGUAGE', 'es'),
         'use_templates' => (bool) env('WHATSAPP_META_USE_TEMPLATES', true),
+
+        // Configuración de WhatsApp Flows (Formularios nativos de agendamiento)
+        'flows' => [
+            'flow_version' => env('WHATSAPP_FLOW_VERSION', '5.0'),
+            'data_api_version' => env('WHATSAPP_FLOW_DATA_API_VERSION', '3.0'),
+            'cta_label' => env('WHATSAPP_FLOW_CTA_LABEL', 'Agendar Cita'),
+            'lookahead_days' => (int) env('WHATSAPP_FLOW_LOOKAHEAD_DAYS', 14),
+            'max_dates_shown' => (int) env('WHATSAPP_FLOW_MAX_DATES', 10),
+        ],
 
         // Nombres de plantillas aprobadas en Meta WhatsApp Manager (Categoría: UTILITY)
         'templates' => [
@@ -47,4 +49,3 @@ return [
         ],
     ],
 ];
-

@@ -109,7 +109,10 @@ class SendAppointmentRemindersCommand extends Command
         try {
             $query = Appointment::withoutGlobalScopes()
                 ->with(['tenant', 'service'])
-                ->where('status', AppointmentStatus::CONFIRMED)
+                ->whereIn('status', [
+                    AppointmentStatus::PENDING_CONFIRMATION,
+                    AppointmentStatus::CONFIRMED,
+                ])
                 ->whereDate('appointment_date', $targetDateStr)
                 ->where(function ($q) {
                     $q->where(function ($sub) {

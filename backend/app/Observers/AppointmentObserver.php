@@ -97,16 +97,24 @@ class AppointmentObserver
 
         // 2. Detectar si el estado transitó a CANCELADO
         if (
-            !$appointment->skipObserverCancelWhatsApp
-            && $appointment->wasChanged('status')
+            $appointment->wasChanged('status')
             && $appointment->status === AppointmentStatus::CANCELLED
         ) {
             $originalStatus = $appointment->getOriginal('status');
             if ($originalStatus !== AppointmentStatus::CANCELLED && $originalStatus !== AppointmentStatus::CANCELLED->value) {
+                if (! $appointment->skipObserverCancelWhatsApp) {
+                    try {
+                        $this->whatsAppService->sendAppointmentCancelled($appointment, $appointment->cancellation_reason);
+                    } catch (\Throwable $e) {
+                        Log::warning("No se pudo enviar WhatsApp de cancelación para cita #{$appointment->appointment_number}: " . $e->getMessage());
+                    }
+                }
+
+                // Notificar automáticamente a clientas en Lista de Espera para esa fecha/servicio
                 try {
-                    $this->whatsAppService->sendAppointmentCancelled($appointment, $appointment->cancellation_reason);
+                    app(\App\Services\WaitlistNotificationService::class)->notifyForCancelledAppointment($appointment);
                 } catch (\Throwable $e) {
-                    Log::warning("No se pudo enviar WhatsApp de cancelación para cita #{$appointment->appointment_number}: " . $e->getMessage());
+                    Log::warning("No se pudo notificar lista de espera tras cancelación de cita #{$appointment->appointment_number}: " . $e->getMessage());
                 }
             }
         }

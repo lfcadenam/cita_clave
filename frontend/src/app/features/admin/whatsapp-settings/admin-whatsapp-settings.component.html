@@ -102,7 +102,6 @@
                     </label>
                     <select [(ngModel)]="whatsAppForm.whatsapp_driver" class="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-2.5 text-xs font-semibold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none transition-all">
                       <option value="meta">Meta WhatsApp Cloud API (API Oficial de Meta Business - Recomendado)</option>
-                      <option value="evolution">Evolution API (Gateway QR / Baileys)</option>
                       <option value="log">Modo Simulación (Log local para pruebas)</option>
                     </select>
                     <span class="block text-[11px] text-slate-500 mt-1">
@@ -218,22 +217,6 @@
                     </div>
                   }
 
-                  <!-- Modo Evolution API -->
-                  @if (whatsAppForm.whatsapp_driver === 'evolution') {
-                    <div class="bg-[#fffbeb] border border-[#fde68a] rounded-[20px] p-4 text-[#92400e] text-xs leading-relaxed">
-                      <strong class="block font-bold mb-1">Modo Evolution API (QR) seleccionado:</strong>
-                      Este modo conecta mediante sesión de WhatsApp Web. Para escanear o reiniciar el código QR, abre la pantalla de vinculación:
-                      <div class="mt-3">
-                        <a href="/admin/whatsapp" target="_blank" class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#fde68a] text-[#92400e] hover:bg-amber-50 rounded-full font-bold text-xs shadow-2xs">
-                          <span>Abrir Pantalla de Vinculación QR</span>
-                          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                          </svg>
-                        </a>
-                      </div>
-                    </div>
-                  }
-
                   <!-- Número de WhatsApp del Salón -->
                   <div>
                     <label class="block text-[11px] font-black uppercase tracking-wider text-slate-700 mb-1.5">
@@ -272,6 +255,108 @@
                       }
                     </button>
                   </div>
+                </div>
+              </div>
+
+              <!-- Tarjeta de Automatización: WhatsApp Flows (Agendamiento Nativo) -->
+              <div class="bg-white rounded-[28px] border border-slate-200/80 shadow-xs p-6 flex flex-col gap-4">
+                <div class="flex items-start justify-between gap-3 flex-wrap pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2 m-0">
+                      <svg class="w-5 h-5 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                      </svg>
+                      <span>Automatización de Agendamiento (WhatsApp Flows)</span>
+                    </h3>
+                    <p class="text-xs text-slate-500 mt-1 mb-0">
+                      Permite que tus clientas agenden servicio, fecha y hora en un formulario nativo dentro de WhatsApp, envíen comprobantes Nequi por chat y reciban alertas de lista de espera.
+                    </p>
+                  </div>
+                  <span
+                    [ngClass]="whatsAppSettings()?.meta_flow_status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'"
+                    class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border shrink-0"
+                  >
+                    {{ whatsAppSettings()?.meta_flow_status || 'SIN PUBLICAR' }}
+                  </span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label class="block text-[11px] font-black uppercase tracking-wider text-slate-700 mb-1.5">
+                      Meta Flow ID
+                    </label>
+                    <input
+                      type="text"
+                      [(ngModel)]="whatsAppForm.meta_flow_id"
+                      placeholder="Se asigna al publicar en Meta"
+                      class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-semibold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <div class="flex items-center pt-5">
+                    <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        [(ngModel)]="whatsAppForm.meta_flow_enabled"
+                        class="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      <span class="text-xs font-bold text-slate-800">Activar respuesta automática con botón "Agendar Cita"</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-black uppercase tracking-wider text-slate-700 mb-1.5">
+                    Mensaje de Bienvenida Personalizado (Opcional)
+                  </label>
+                  <textarea
+                    rows="2"
+                    [(ngModel)]="whatsAppForm.whatsapp_welcome_message"
+                    placeholder="Ej: ¡Bienvenida! Toca el botón Agendar Cita para ver nuestros servicios y horarios en tiempo real."
+                    class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none resize-none"
+                  ></textarea>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-black uppercase tracking-wider text-slate-700 mb-1">
+                    Endpoint Dinámico del Flow (Data API v3.0)
+                  </label>
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 font-mono text-[11.5px] font-semibold text-slate-800 select-all break-all">
+                    {{ whatsAppSettings()?.flow_endpoint_url || 'https://tu-dominio.com/api/v1/webhooks/whatsapp/flow' }}
+                  </div>
+                </div>
+
+                <div class="flex items-center flex-wrap gap-3 pt-1">
+                  <button
+                    type="button"
+                    (click)="provisionWhatsAppFlow(false)"
+                    [disabled]="isProvisioningFlow() || whatsAppForm.whatsapp_driver !== 'meta'"
+                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 shadow-sm cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    @if (isProvisioningFlow()) {
+                      <svg class="w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                      </svg>
+                      <span>Publicando Flow en Meta...</span>
+                    } @else {
+                      <span>Configurar Llave RSA y Publicar Flow</span>
+                    }
+                  </button>
+
+                  @if (whatsAppSettings()?.meta_flow_id) {
+                    <button
+                      type="button"
+                      (click)="sendWhatsAppFlowTest()"
+                      [disabled]="isSendingFlowTest()"
+                      class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 cursor-pointer transition-all disabled:opacity-50"
+                    >
+                      @if (isSendingFlowTest()) {
+                        <span>Enviando Flow...</span>
+                      } @else {
+                        <span>Probar Flow en mi WhatsApp</span>
+                      }
+                    </button>
+                  }
                 </div>
               </div>
 

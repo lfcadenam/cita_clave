@@ -25,10 +25,30 @@ export interface WhatsAppSettings {
   meta_waba_id: string | null;
   meta_access_token?: string | null;
   meta_verify_token: string | null;
+  meta_flow_id?: string | null;
+  meta_flow_status?: string | null;
+  meta_flow_enabled?: boolean;
+  meta_flow_key_uploaded_at?: string | null;
+  has_flow_keys?: boolean;
+  flow_endpoint_url?: string | null;
+  whatsapp_welcome_message?: string | null;
   webhook_url?: string;
   salon_name?: string;
   is_configured: boolean;
   account_status?: WhatsAppAccountStatus;
+}
+
+export interface WhatsAppFlowProvisionResponse {
+  success: boolean;
+  message: string;
+  data?: {
+    meta_flow_id: string;
+    meta_flow_status: string;
+    meta_flow_enabled: boolean;
+    meta_flow_key_uploaded_at: string | null;
+    has_flow_keys: boolean;
+    flow_endpoint_url: string;
+  };
 }
 
 export interface WhatsAppTestPayload {

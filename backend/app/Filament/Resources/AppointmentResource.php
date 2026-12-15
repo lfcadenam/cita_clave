@@ -691,7 +691,7 @@ class AppointmentResource extends Resource
                 // 2.3. Botón Gateway WhatsApp: Envío automático silencioso
                 Action::make('sendWhatsAppGateway')
                     ->label('Enviar Recordatorio por Gateway')
-                    ->tooltip('Enviar recordatorio automático vía Evolution API')
+                    ->tooltip('Enviar recordatorio automático vía Meta WhatsApp Cloud API')
                     ->icon('heroicon-o-paper-airplane')
                     ->color('info')
                     ->iconButton()

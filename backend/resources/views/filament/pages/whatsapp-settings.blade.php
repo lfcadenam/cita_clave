@@ -630,7 +630,6 @@
                             <label class="nuvex-wa-label">Proveedor de Notificaciones</label>
                             <select wire:model.live="whatsapp_driver" class="nuvex-wa-select">
                                 <option value="meta">Meta WhatsApp Cloud API (API Oficial de Meta Business - Recomendado)</option>
-                                <option value="evolution">Evolution API (Gateway QR / Baileys)</option>
                                 <option value="log">Modo Simulación (Log local para pruebas)</option>
                             </select>
                             <span class="nuvex-wa-hint">Meta Cloud API es la vía oficial y estable sin depender de un teléfono encendido 24/7.</span>
@@ -691,17 +690,6 @@
                                             </span>
                                         </button>
                                     </div>
-                                </div>
-                            </div>
-                        @elseif($whatsapp_driver === 'evolution')
-                            <div class="nuvex-wa-evo-box">
-                                <strong style="display:block; margin-bottom:4px;">Modo Evolution API (QR) seleccionado:</strong>
-                                Este modo conecta mediante sesión de WhatsApp Web. Para escanear o reiniciar el código QR, abre la pantalla de vinculación:
-                                <div style="margin-top:12px;">
-                                    <a href="{{ url('/admin/whatsapp') }}" target="_blank" class="nuvex-wa-btn-secondary">
-                                        <span>Abrir Pantalla de Vinculación QR</span>
-                                        <x-heroicon-o-arrow-top-right-on-square />
-                                    </a>
                                 </div>
                             </div>
                         @endif

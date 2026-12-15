@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
+use App\Services\WhatsAppInboundAutomationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -13,10 +14,14 @@ use Illuminate\Support\Facades\Log;
  * Webhook oficial de Meta WhatsApp Cloud API.
  *
  * GET  /api/v1/webhooks/whatsapp  -> Verificación (hub.challenge) al registrar el webhook en Meta.
- * POST /api/v1/webhooks/whatsapp  -> Recepción de estados (sent/delivered/read/failed) y mensajes entrantes.
+ * POST /api/v1/webhooks/whatsapp  -> Recepción de estados (sent/delivered/read/failed) y automatización bidireccional de mensajes entrantes.
  */
 class MetaWhatsAppWebhookController extends Controller
 {
+    public function __construct(
+        protected WhatsAppInboundAutomationService $inboundService
+    ) {}
+
     /**
      * Verificación del webhook solicitada por Meta.
      */
@@ -56,6 +61,7 @@ class MetaWhatsAppWebhookController extends Controller
             foreach ($payload['entry'] ?? [] as $entry) {
                 foreach ($entry['changes'] ?? [] as $change) {
                     $value = $change['value'] ?? [];
+                    $metadata = is_array($value['metadata'] ?? null) ? $value['metadata'] : [];
 
                     // Estados de entrega de mensajes enviados por el sistema
                     foreach ($value['statuses'] ?? [] as $status) {
@@ -71,7 +77,7 @@ class MetaWhatsAppWebhookController extends Controller
                         }
                     }
 
-                    // Mensajes entrantes (abren la ventana de servicio de 24h)
+                    // Mensajes entrantes -> automatización bidireccional (Flows, botones, comprobantes Nequi)
                     foreach ($value['messages'] ?? [] as $message) {
                         $from = $message['from'] ?? '';
                         $type = $message['type'] ?? 'text';
@@ -81,6 +87,12 @@ class MetaWhatsAppWebhookController extends Controller
                             ?? "[{$type}]";
 
                         Log::info("[WhatsApp Meta Webhook] Mensaje entrante de +{$from}: {$text}");
+
+                        try {
+                            $this->inboundService->handleIncomingMessage($message, $metadata);
+                        } catch (\Throwable $msgErr) {
+                            Log::error("[WhatsApp Meta Webhook] Error en automatización entrante para +{$from}: " . $msgErr->getMessage());
+                        }
                     }
                 }
             }

@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\v1\AppointmentBookingController;
 use App\Http\Controllers\Api\v1\Auth\AuthController;
 use App\Http\Controllers\Api\v1\AvailabilityController;
 use App\Http\Controllers\Api\v1\IntegrationController;
+use App\Http\Controllers\Api\v1\MetaWhatsAppFlowController;
 use App\Http\Controllers\Api\v1\MetaWhatsAppWebhookController;
 use App\Http\Controllers\Api\v1\PaymentController;
 use App\Http\Controllers\Api\v1\ServiceController;
@@ -47,6 +48,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/payments/bold/webhook', [PaymentController::class, 'handleBoldWebhook']);
     Route::get('/webhooks/whatsapp', [MetaWhatsAppWebhookController::class, 'verify']);
     Route::post('/webhooks/whatsapp', [MetaWhatsAppWebhookController::class, 'handle']);
+    Route::post('/webhooks/whatsapp/flow/{tenantSlug?}', [MetaWhatsAppFlowController::class, 'handle']);
 
     // =========================================================================
     // 2. ENDPOINTS FRONTEND PROTEGIDOS CON API KEY Y RATE LIMITING
@@ -171,6 +173,8 @@ Route::prefix('v1')->group(function () {
         Route::put('/settings/whatsapp/templates/{key}', [WhatsAppAdminController::class, 'updateTemplate']);
         Route::post('/settings/whatsapp/templates/{key}/reset', [WhatsAppAdminController::class, 'resetTemplate']);
         Route::post('/settings/whatsapp/test', [WhatsAppAdminController::class, 'sendTest']);
+        Route::post('/settings/whatsapp/flow/provision', [WhatsAppAdminController::class, 'provisionFlow']);
+        Route::post('/settings/whatsapp/flow/test', [WhatsAppAdminController::class, 'sendTestFlow']);
 
         // Campañas y Listas de Difusión (WhatsApp)
         Route::get('/broadcasts/audience', [WhatsAppBroadcastAdminController::class, 'audience']);

@@ -230,7 +230,6 @@ class TenantResource extends Resource
                                             ->label('Proveedor de WhatsApp')
                                             ->options([
                                                 'meta' => 'Meta WhatsApp Cloud API (Oficial y Recomendado)',
-                                                'evolution' => 'Evolution API (Gateway QR / Baileys)',
                                                 'log' => 'Solo Registro en Log (Modo Pruebas / Desarrollo)',
                                             ])
                                             ->placeholder('Usar configuración global (.env)')

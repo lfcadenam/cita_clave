@@ -1793,7 +1793,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   }
 
   // =========================================================================
-  // MÉTODOS PARA WHATSAPP META CLOUD API & EVOLUTION API
+  // MÉTODOS PARA WHATSAPP META CLOUD API
   // =========================================================================
   loadWhatsAppSettings(): void {
     this.whatsappService.getSettings().subscribe({
