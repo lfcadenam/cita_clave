@@ -2378,6 +2378,45 @@ class WhatsAppNotificationService
         );
 
         if (! ($res['success'] ?? false)) {
+            Log::info("[WhatsApp Meta] Botones interactivos a admin (+{$adminPhone}) fallaron para comprobante de cita #{$appointment->appointment_number}. Intentando fallback a plantilla oficial...");
+
+            if ($this->resolveDriver($appointment) === 'meta') {
+                $metaCreds = $this->resolveMetaCredentials($appointment);
+                $templateKey = 'admin_new_booking';
+                $templateName = $metaCreds['templates'][$templateKey] ?? $this->resolveTemplateKey($templateKey) ?: 'alerta_nueva_cita_admin';
+
+                $fallbackParams = [
+                    $clientName,
+                    (string) ($appointment->client_phone ?: 'N/A'),
+                    "Comprobante Nequi - {$serviceName}",
+                    "{$dateFormatted} a las {$startTime}",
+                    $proofPublicUrl ?: $adminUrl,
+                ];
+
+                $dynamicParams = $this->resolveDynamicTemplateParameters(
+                    appointment: $appointment,
+                    templateKey: $templateKey,
+                    fallbackParams: $fallbackParams
+                );
+
+                $langsToTry = array_values(array_unique(array_filter([$metaCreds['language'] ?? 'es', 'es_CO', 'es', 'es_ES'])));
+                foreach ($langsToTry as $langCode) {
+                    $tplRes = $this->sendTemplateViaMetaWithDetails(
+                        phone: $adminPhone,
+                        templateName: $templateName,
+                        bodyParameters: $dynamicParams,
+                        languageCode: $langCode,
+                        tenant: $appointment->tenant,
+                        buttonParameters: []
+                    );
+
+                    if ($tplRes['success'] ?? false) {
+                        Log::info("[WhatsApp Meta] Fallback de plantilla '{$templateName}' ({$langCode}) entregado a admin (+{$adminPhone}) para comprobante de cita #{$appointment->appointment_number}.");
+                        return true;
+                    }
+                }
+            }
+
             return $this->sendTextMessageSafe($adminPhone, $body, $appointment->tenant);
         }
 

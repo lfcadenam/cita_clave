@@ -515,4 +515,54 @@ class WhatsAppAutomationAndFlowsTest extends TestCase
         $this->assertEquals('PUBLISHED', $this->tenant->meta_flow_status);
         $this->assertNotNull($this->tenant->meta_flow_key_uploaded_at);
     }
+
+    public function test_admin_receipt_alert_falls_back_to_official_template_when_outside_24h_window(): void
+    {
+        $sentTemplatePayload = null;
+        Http::fake([
+            'https://graph.facebook.com/*' => function ($request) use (&$sentTemplatePayload) {
+                $data = $request->data();
+                if (($data['type'] ?? '') === 'interactive') {
+                    // Simular error de Meta #131047 (fuera de ventana de 24h)
+                    return Http::response([
+                        'error' => [
+                            'code' => 131047,
+                            'message' => 'Re-engagement message: more than 24 hours have passed since the customer last replied.',
+                        ],
+                    ], 400);
+                }
+
+                if (($data['type'] ?? '') === 'template') {
+                    $sentTemplatePayload = $data;
+                    return Http::response(['messages' => [['id' => 'wamid.tpl_fallback']]], 200);
+                }
+
+                return Http::response(['messages' => [['id' => 'wamid.other']]], 200);
+            },
+        ]);
+
+        $appointment = Appointment::create([
+            'tenant_id' => $this->tenant->id,
+            'service_id' => $this->service->id,
+            'client_name' => 'Laura Fallback',
+            'client_phone' => '3207778899',
+            'appointment_date' => Carbon::today()->addDays(2)->toDateString(),
+            'start_time' => '16:00:00',
+            'end_time' => '17:00:00',
+            'total_amount' => 65000,
+            'deposit_amount' => 25000,
+            'deposit_paid' => 0,
+            'balance_due' => 65000,
+            'payment_method' => PaymentMethod::NEQUI_TRANSFER,
+            'status' => AppointmentStatus::PENDING_VERIFICATION,
+        ]);
+
+        $service = app(\App\Services\WhatsAppNotificationService::class);
+        $sent = $service->sendAdminDepositReceiptForApproval($appointment, 'https://labellenailsbog.com/storage/receipts/demo.jpg');
+
+        $this->assertTrue($sent);
+        $this->assertNotNull($sentTemplatePayload, 'Debe haber enviado la plantilla oficial como respaldo.');
+        $this->assertEquals('alerta_nueva_cita_admin', $sentTemplatePayload['template']['name'] ?? null);
+        $this->assertEquals('573106080402', $sentTemplatePayload['to'] ?? null);
+    }
 }
