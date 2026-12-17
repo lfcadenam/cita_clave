@@ -611,10 +611,10 @@ class WhatsAppNotificationService
                         $pool->as($key)
                             ->acceptJson()
                             ->withToken($item['token'])
-                            ->timeout(8)
+                            ->timeout(12)
                             ->withOptions([
-                                'ip_resolve' => 'v4',
-                                'connect_timeout' => 4,
+                                'force_ip_resolve' => 'v4',
+                                'connect_timeout' => 8,
                             ])
                             ->post($item['endpoint'], $item['payload']);
                     }
@@ -1281,13 +1281,13 @@ class WhatsAppNotificationService
     /**
      * Cliente HTTP optimizado para Meta Graph API (fuerza IPv4 para evitar error cURL 7 en Docker Alpine).
      */
-    protected function metaHttp(?string $token = null, int $timeout = 8): \Illuminate\Http\Client\PendingRequest
+    protected function metaHttp(?string $token = null, int $timeout = 12): \Illuminate\Http\Client\PendingRequest
     {
         $request = Http::acceptJson()
             ->timeout($timeout)
             ->withOptions([
-                'ip_resolve' => 'v4',
-                'connect_timeout' => 4,
+                'force_ip_resolve' => 'v4',
+                'connect_timeout' => min($timeout, 8),
             ]);
 
         if (! empty($token)) {
@@ -1591,7 +1591,7 @@ class WhatsAppNotificationService
         }
 
         try {
-            $response = $this->metaHttp($token, 8)->get("{$apiUrl}/{$phoneId}", [
+            $response = $this->metaHttp($token, 12)->get("{$apiUrl}/{$phoneId}", [
                 'fields' => 'id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status',
             ]);
 
