@@ -306,6 +306,7 @@ export class AppointmentsCalendarComponent implements OnInit {
   selectedAppointment = signal<AdminAppointment | null>(null);
   isEditingAppointment = signal<boolean>(false);
   isSavingAppointmentEdit = signal<boolean>(false);
+  isCancellingAppointment = signal<boolean>(false);
   editAppointmentError = signal<string | null>(null);
 
   editServiceId = signal<number | null>(null);
@@ -2518,11 +2519,48 @@ export class AppointmentsCalendarComponent implements OnInit {
   updateAppointmentStatus(id: number, status: AppointmentStatus): void {
     this.appointmentService.updateStatus(id, status).subscribe({
       next: () => {
-        this.loadAppointmentsForCurrentRange();
+        this.loadAppointmentsForCurrentRange(true);
         this.loadDailySummary();
         this.loadTableAppointments(this.tableCitasPage());
       },
       error: (err) => console.error('Error al actualizar estado:', err)
+    });
+  }
+
+  async cancelAppointment(apt: AdminAppointment): Promise<void> {
+    if (this.isCancellingAppointment()) return;
+
+    const ok = await this.nuvexNotify.confirm({
+      title: 'Cancelar Cita',
+      subtitle: `Cita #${apt.appointment_number} • ${apt.client.name}`,
+      message: '¿Estás segura de cancelar esta cita? El horario quedará disponible nuevamente en la agenda.',
+      variant: 'danger',
+      icon: 'alert',
+      details: [
+        { label: 'Clienta', value: apt.client.name },
+        { label: 'Servicio', value: apt.service.name },
+        { label: 'Fecha y Hora', value: `${apt.date} • ${this.formatTime12hForChat(apt.start_time)}` }
+      ],
+      confirmText: 'Sí, Cancelar Cita',
+      cancelText: 'Volver'
+    });
+    if (!ok) return;
+
+    this.isCancellingAppointment.set(true);
+    this.appointmentService.updateStatus(apt.id, 'CANCELLED').subscribe({
+      next: () => {
+        this.loadAppointmentsForCurrentRange(true);
+        this.loadDailySummary();
+        this.loadTableAppointments(this.tableCitasPage());
+        this.isCancellingAppointment.set(false);
+        this.closeDetailModal();
+        this.nuvexNotify.success('Cita cancelada', `La cita #${apt.appointment_number} de ${apt.client.name} fue cancelada.`);
+      },
+      error: (err) => {
+        console.error('Error al cancelar cita:', err);
+        this.isCancellingAppointment.set(false);
+        this.nuvexNotify.error('Error al cancelar cita', err?.error?.message || 'No fue posible cancelar la cita.');
+      }
     });
   }
 

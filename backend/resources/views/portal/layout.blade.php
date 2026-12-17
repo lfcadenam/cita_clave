@@ -144,27 +144,29 @@
         </div>
     </footer>
 
-    @php
-        $portalWaPhone = isset($appointment) && $appointment->tenant?->whatsapp_number 
-            ? preg_replace('/\D/', '', $appointment->tenant->whatsapp_number)
-            : (isset($tenant) && $tenant->whatsapp_number ? preg_replace('/\D/', '', $tenant->whatsapp_number) : '573106080402');
-        if (strlen($portalWaPhone) === 10 && str_starts_with($portalWaPhone, '3')) {
-            $portalWaPhone = '57' . $portalWaPhone;
-        }
-    @endphp
+    @unless(View::hasSection('hide_floating_whatsapp'))
+        @php
+            $portalWaPhone = isset($appointment) && $appointment->tenant?->whatsapp_number 
+                ? preg_replace('/\D/', '', $appointment->tenant->whatsapp_number)
+                : (isset($tenant) && $tenant->whatsapp_number ? preg_replace('/\D/', '', $tenant->whatsapp_number) : '573106080402');
+            if (strlen($portalWaPhone) === 10 && str_starts_with($portalWaPhone, '3')) {
+                $portalWaPhone = '57' . $portalWaPhone;
+            }
+        @endphp
 
-    <!-- ===== BOTÓN FLOTANTE WHATSAPP (INTERACCIÓN DIRECTA & ASISTENCIA) ===== -->
-    <a href="https://wa.me/{{ $portalWaPhone }}?text=Hola%20Paola,%20quisiera%20consultar%20sobre%20tus%20servicios"
-       target="_blank"
-       rel="noopener noreferrer"
-       aria-label="Contactar por WhatsApp a Paola Aguilera"
-       title="Chatea con nosotros por WhatsApp"
-       class="fixed bottom-6 right-6 z-50 group flex items-center gap-2.5 bg-[#25D366] hover:bg-[#20BD5A] text-white px-4 py-3 rounded-full shadow-[0_8px_24px_rgba(37,211,102,0.30)] hover:shadow-[0_12px_28px_rgba(37,211,102,0.40)] transition-all duration-200 hover:scale-[1.04] active:scale-[0.98]">
-        <svg class="w-5 h-5 shrink-0 fill-current" viewBox="0 0 24 24">
-            <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.542 1.897.82 2.791.82h.001c3.181 0 5.768-2.586 5.768-5.766 0-3.18-2.587-5.766-5.769-5.766zm3.376 8.204c-.149.419-.747.781-1.026.832-.27.05-.62.072-1.808-.419-1.52-.628-2.502-2.18-2.578-2.282-.075-.102-.614-.817-.614-1.558 0-.741.388-1.106.526-1.255.138-.149.3-.186.4-.186.1 0 .2.001.288.006.094.005.218-.035.341.262.126.305.433 1.056.471 1.134.038.077.063.168.013.268-.05.101-.075.163-.15.251-.075.088-.158.197-.225.264-.075.075-.153.156-.066.305.087.149.387.639.83 1.033.57.507 1.051.664 1.2.739.149.075.237.063.325-.038.088-.101.376-.438.476-.588.1-.15.2-.125.338-.075.138.05.877.413 1.027.488.15.075.25.112.288.175.037.063.037.363-.112.782z"/>
-        </svg>
-        <span class="text-xs font-bold tracking-wide">WhatsApp</span>
-    </a>
+        <!-- ===== BOTÓN FLOTANTE WHATSAPP (INTERACCIÓN DIRECTA & ASISTENCIA) ===== -->
+        <a href="https://wa.me/{{ $portalWaPhone }}?text=Hola%20Paola,%20quisiera%20consultar%20sobre%20tus%20servicios"
+           target="_blank"
+           rel="noopener noreferrer"
+           aria-label="Contactar por WhatsApp a Paola Aguilera"
+           title="Chatea con nosotros por WhatsApp"
+           class="fixed bottom-6 right-6 z-50 group flex items-center gap-2.5 bg-[#25D366] hover:bg-[#20BD5A] text-white px-4 py-3 rounded-full shadow-[0_8px_24px_rgba(37,211,102,0.30)] hover:shadow-[0_12px_28px_rgba(37,211,102,0.40)] transition-all duration-200 hover:scale-[1.04] active:scale-[0.98]">
+            <svg class="w-5 h-5 shrink-0 fill-current" viewBox="0 0 24 24">
+                <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.542 1.897.82 2.791.82h.001c3.181 0 5.768-2.586 5.768-5.766 0-3.18-2.587-5.766-5.769-5.766zm3.376 8.204c-.149.419-.747.781-1.026.832-.27.05-.62.072-1.808-.419-1.52-.628-2.502-2.18-2.578-2.282-.075-.102-.614-.817-.614-1.558 0-.741.388-1.106.526-1.255.138-.149.3-.186.4-.186.1 0 .2.001.288.006.094.005.218-.035.341.262.126.305.433 1.056.471 1.134.038.077.063.168.013.268-.05.101-.075.163-.15.251-.075.088-.158.197-.225.264-.075.075-.153.156-.066.305.087.149.387.639.83 1.033.57.507 1.051.664 1.2.739.149.075.237.063.325-.038.088-.101.376-.438.476-.588.1-.15.2-.125.338-.075.138.05.877.413 1.027.488.15.075.25.112.288.175.037.063.037.363-.112.782z"/>
+            </svg>
+            <span class="text-xs font-bold tracking-wide">WhatsApp</span>
+        </a>
+    @endunless
 
     <script>lucide.createIcons();</script>
     @stack('scripts')

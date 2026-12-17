@@ -401,7 +401,8 @@ class WhatsAppNotificationService
         $appointmentDate = Carbon::parse($appointment->appointment_date);
         $dateFormatted = $appointmentDate->locale('es')->isoFormat('dddd D [de] MMMM');
         $startTime = Appointment::formatTime12h($appointment->start_time);
-        $confirmationUrl = url("/reserva/confirmar/{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken());
+        $buttonParam = "{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken();
+        $confirmationUrl = url("/reserva/confirmar/{$buttonParam}");
 
         $isTomorrow = $appointmentDate->isTomorrow();
         $greetingDay = $isTomorrow ? 'mañana' : 'este ' . $dateFormatted;
@@ -434,6 +435,7 @@ class WhatsAppNotificationService
                 $confirmationUrl,
             ],
             'confirmation_url' => $confirmationUrl,
+            'button_param' => $buttonParam,
         ];
     }
 
@@ -458,7 +460,10 @@ class WhatsAppNotificationService
             message: $data['message'],
             templateKey: 'reminder_24h',
             templateParams: $data['template_params'],
-            extraContext: ['confirmation_url' => $data['confirmation_url']]
+            extraContext: [
+                'confirmation_url' => $data['confirmation_url'],
+                'button_param' => $data['button_param'],
+            ]
         );
 
         if ($persistTracking) {
@@ -578,11 +583,28 @@ class WhatsAppNotificationService
                 'language' => ['code' => trim($cachedLang)],
             ];
 
+            $poolComponents = [];
             if (!empty($formattedParams)) {
-                $templatePayload['components'] = [[
+                $poolComponents[] = [
                     'type' => 'body',
                     'parameters' => $formattedParams,
-                ]];
+                ];
+            }
+            if (!empty($data['button_param'])) {
+                $poolComponents[] = [
+                    'type' => 'button',
+                    'sub_type' => 'url',
+                    'index' => '0',
+                    'parameters' => [
+                        [
+                            'type' => 'text',
+                            'text' => (string) $data['button_param'],
+                        ],
+                    ],
+                ];
+            }
+            if (!empty($poolComponents)) {
+                $templatePayload['components'] = $poolComponents;
             }
 
             $metaPoolQueue[] = [
@@ -643,7 +665,7 @@ class WhatsAppNotificationService
                         $errDetails = (string) ($json['error']['error_data']['details'] ?? '');
 
                         // Si falló por plantilla/idioma/parámetros/botón, hacemos fallback individual con auto-adaptación
-                        if (in_array($errCode, [132000, 132001, 132012], true) || str_contains($errDetails, 'Button at index 0')) {
+                        if (in_array($errCode, [100, 132000, 132001, 132012], true) || str_contains($errDetails, 'Button at index 0') || str_contains(strtolower($errDetails), 'button')) {
                             $results[$apt->id] = $this->executeSingleReminderForBatch($apt);
                             continue;
                         }
@@ -762,15 +784,12 @@ class WhatsAppNotificationService
         $isPendingConfirmation = $appointment->status === AppointmentStatus::PENDING_CONFIRMATION;
 
         if ($isPendingConfirmation) {
-            $confirmationUrl = url("/reserva/confirmar/{$appointmentNumber}?token=" . $appointment->generateSecurityToken());
-            $message = "🌸 *Tu espacio está reservado, {$clientName}.*\n\n"
-                . "Confirma tu asistencia para dejar la cita confirmada:\n\n"
+            $message = "🌸 *¡Reserva Registrada!*\n"
+                . "Hola {$clientName}, tu espacio está reservado provisionalmente.\n\n"
                 . "💅 *Servicio:* {$serviceName}\n"
                 . "📅 *Fecha:* {$dateFormatted}\n"
                 . "⏰ *Hora:* {$startTime}\n"
-                . "📍 *Lugar:* {$salonLocation}\n\n"
-                . "✅ *Confirma aquí:*\n{$confirmationUrl}\n\n"
-                . "_Al abrir el enlace registraremos tu confirmación._";
+                . "📍 *Lugar:* {$salonLocation}";
             $templateKey = 'pending_confirmation';
             $templateParams = [
                 $clientName,
@@ -778,7 +797,6 @@ class WhatsAppNotificationService
                 $dateFormatted,
                 $startTime,
                 $salonLocation,
-                $confirmationUrl,
             ];
         } else {
             $message = "🌸 *¡Reserva Confirmada!* Hola {$clientName},\n\n"
@@ -923,6 +941,13 @@ class WhatsAppNotificationService
                             ? array_values(array_unique(array_merge([$cachedLang], $baseLangs)))
                             : $baseLangs;
 
+                        $buttonParameters = [];
+                        if ($templateKey === 'reminder_24h') {
+                            $buttonParameters = [
+                                (string) ($extraContext['button_param'] ?? ("{$appointment->appointment_number}?token=" . $appointment->generateSecurityToken())),
+                            ];
+                        }
+
                         foreach ($langsToTry as $langCode) {
                             $tplRes = $this->sendTemplateViaMetaWithDetails(
                                 phone: $sanitizedPhone,
@@ -930,7 +955,7 @@ class WhatsAppNotificationService
                                 bodyParameters: $dynamicParams,
                                 languageCode: $langCode,
                                 tenant: $appointment->tenant,
-                                buttonParameters: []
+                                buttonParameters: $buttonParameters
                             );
 
                             if ($tplRes['success']) {
@@ -1550,6 +1575,14 @@ class WhatsAppNotificationService
                         $bodyParameters[4] ?? url('/'),
                     ];
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
+                } elseif ($templateName === 'cita_pendiente_confirmacion' && $expectedCount === 6 && count($adapted) === 5) {
+                    // Compatibilidad temporal si Meta aún tiene aprobada la versión de 6 parámetros
+                    $adapted[] = url('/');
+                    return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
+                } elseif ($templateName === 'cita_pendiente_confirmacion' && $expectedCount === 5 && count($adapted) === 6) {
+                    // Si Meta ya aprobó la versión sin enlace (5 parámetros)
+                    $adapted = array_slice($adapted, 0, 5);
+                    return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
                 } elseif ($expectedCount === 5 && count($adapted) === 4) {
                     array_splice($adapted, 1, 0, ['Cita']);
                     return $this->sendTemplateViaMetaWithDetails($phone, $templateName, $adapted, $languageCode, $tenant, $buttonParameters);
@@ -1683,19 +1716,18 @@ class WhatsAppNotificationService
                 'key' => 'cita_pendiente_confirmacion',
                 'name' => 'cita_pendiente_confirmacion',
                 'display_name' => 'Cita pendiente de confirmación',
-                'description' => 'Solicitud de cita administrativa que espera la confirmación de asistencia de la clienta.',
+                'description' => 'Notificación de reserva provisional con los detalles de la cita.',
                 'category' => 'UTILITY',
                 'language' => 'es_CO',
-                'body' => "Hola {{1}}, tu espacio está reservado provisionalmente.\n\n💅 Servicio: {{2}}\n📅 Fecha: {{3}}\n⏰ Hora: {{4}}\n📍 Lugar: {{5}}\n\nConfirma tu asistencia para dejar tu cita confirmada abriendo este enlace:\n{{6}}\n\n¡Gracias por confirmar!",
+                'body' => "Hola {{1}}, tu espacio está reservado provisionalmente.\n\n💅 Servicio: {{2}}\n📅 Fecha: {{3}}\n⏰ Hora: {{4}}\n📍 Lugar: {{5}}",
                 'samples' => [
                     'Cami',
                     'Manicura Semipermanente',
                     'viernes 28 de noviembre',
                     '3:00 PM',
                     'La Belle Nails Bogotá (Bogotá)',
-                    'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=xyz123',
                 ],
-                'variable_keys' => ['apodo', 'servicio', 'fecha', 'hora', 'lugar', 'link_confirmacion'],
+                'variable_keys' => ['apodo', 'servicio', 'fecha', 'hora', 'lugar'],
                 'trigger' => 'Al crear una cita desde administración con estado pendiente de confirmación.',
             ],
             'confirmacion_cita' => [
@@ -1770,6 +1802,14 @@ class WhatsAppNotificationService
                     'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=xyz123',
                 ],
                 'variable_keys' => ['apodo', 'servicio', 'fecha', 'hora', 'link_confirmacion'],
+                'buttons' => [
+                    [
+                        'type' => 'URL',
+                        'text' => 'Confirmar Asistencia',
+                        'url' => 'https://labellenailsbog.com/reserva/confirmar/{{1}}',
+                        'example' => ['PA-261125-ABCD?token=xyz123'],
+                    ],
+                ],
                 'trigger' => 'Envío automático por cron o comando diario a citas del día siguiente.',
             ],
             'cita_reagendada' => [
@@ -2276,13 +2316,23 @@ class WhatsAppNotificationService
             ];
         }
 
+        $components = [
+            $bodyComponent,
+        ];
+
+        $buttons = $templateDefinition['buttons'] ?? [];
+        if (! empty($buttons) && is_array($buttons)) {
+            $components[] = [
+                'type' => 'BUTTONS',
+                'buttons' => array_values($buttons),
+            ];
+        }
+
         $payload = [
             'name' => $name,
             'category' => $category,
             'language' => $language,
-            'components' => [
-                $bodyComponent,
-            ],
+            'components' => $components,
         ];
 
         $endpoint = "{$apiUrl}/{$wabaId}/message_templates";
@@ -2321,9 +2371,7 @@ class WhatsAppNotificationService
                     if ($matched && !empty($matched['id'])) {
                         $templateId = $matched['id'];
                         $updateRes = $this->metaHttp($token, 15)->post("{$apiUrl}/{$templateId}", [
-                                'components' => [
-                                    $bodyComponent,
-                                ],
+                                'components' => $components,
                             ]);
 
                         if ($updateRes->successful()) {

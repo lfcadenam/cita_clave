@@ -5,6 +5,7 @@
 @endphp
 
 @section('title', 'Confirmación de Cita #' . $appointment->appointment_number . ' | ' . $salonName)
+@section('hide_floating_whatsapp', '1')
 
 @section('content')
 <div class="max-w-xl mx-auto px-4 py-8 sm:py-12">

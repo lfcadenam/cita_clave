@@ -61,7 +61,6 @@ class TestWhatsAppNotificationCommand extends Command
                         now()->addDay()->locale('es')->isoFormat('dddd D [de] MMMM'),
                         '10:00',
                         'La Belle Nails Bogotá (Bogotá)',
-                        'https://labellenailsbog.com/reserva/confirmar/PA-261125-ABCD?token=test-token',
                     ],
                     'confirmacion_cita', 'reserva_confirmada' => [
                         'Cami',

@@ -192,7 +192,16 @@
 
   @if (selectedAppointment()) {
     <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div class="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto custom-scrollbar">
+      <div class="relative bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto custom-scrollbar">
+        @if (isCancellingAppointment()) {
+          <div class="absolute inset-0 z-20 bg-white/85 backdrop-blur-[2px] rounded-3xl flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <span class="inline-block w-9 h-9 border-[3px] border-rose-500 border-t-transparent rounded-full animate-spin"></span>
+            <div>
+              <p class="text-sm font-bold text-slate-900">Cancelando cita...</p>
+              <p class="text-xs text-slate-500 mt-0.5">Actualizando agenda y notificando el cambio</p>
+            </div>
+          </div>
+        }
         
         <!-- ENCABEZADO -->
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -261,8 +270,16 @@
               <button (click)="updateAppointmentStatus(selectedAppointment()!.id, 'COMPLETED'); closeDetailModal()" class="px-3 py-2 rounded-xl bg-purple-600 text-white font-semibold text-xs cursor-pointer">
                 Completar
               </button>
-              <button (click)="updateAppointmentStatus(selectedAppointment()!.id, 'CANCELLED'); closeDetailModal()" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 font-semibold text-xs hover:bg-rose-100 cursor-pointer">
-                Cancelar Cita
+              <button
+                type="button"
+                [disabled]="isCancellingAppointment()"
+                (click)="cancelAppointment(selectedAppointment()!)"
+                class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 font-semibold text-xs hover:bg-rose-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+              >
+                @if (isCancellingAppointment()) {
+                  <span class="inline-block w-3.5 h-3.5 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></span>
+                }
+                <span>{{ isCancellingAppointment() ? 'Cancelando...' : 'Cancelar Cita' }}</span>
               </button>
             </div>
           </div>

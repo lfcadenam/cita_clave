@@ -388,8 +388,6 @@ class WhatsAppAdminController extends Controller
                 ];
                 $langsToTry = [$lang, 'en_US'];
             } elseif ($tpl === 'cita_pendiente_confirmacion') {
-                $confirmationToken = $sampleAppt?->generateSecurityToken() ?? 'test-token';
-                $confirmationUrl = url("/reserva/confirmar/{$apptNum}?token={$confirmationToken}");
                 $dateOnly = now()->addDay()->locale('es')->isoFormat('dddd D [de] MMMM');
                 $location = ($tenant?->name ?? 'Cita Clave') . ' (' . ($tenant?->city ?? 'Bogotá') . ')';
                 $paramVariants = [[
@@ -398,7 +396,6 @@ class WhatsAppAdminController extends Controller
                     $dateOnly,
                     '10:00',
                     $location,
-                    $confirmationUrl,
                 ]];
                 $langsToTry = array_values(array_unique([$lang, 'es_CO', 'es']));
             } elseif (in_array($tpl, ['confirmacion_cita', 'reserva_confirmada', 'confirmacion_cita_salon', 'recordatorio_cita_24h', 'cita_recibida', 'cita_confirmada_abono'])) {
