@@ -65,20 +65,28 @@ class SendAppointmentRemindersCommand extends Command
         $rawTriggeredBy = $this->option('triggered-by');
         $triggeredByUserId = is_numeric($rawTriggeredBy) && (int) $rawTriggeredBy > 0 ? (int) $rawTriggeredBy : null;
 
+        $rangeStartDateStr = null;
+
         if (!empty($explicitDate)) {
             $targetDate = Carbon::parse($explicitDate, $tz);
             $effectiveMode = 'date';
             $reasonDesc = "Fecha explícita proporcionada por parámetro: {$explicitDate}";
         } elseif ($targetMode === 'next-business-day' || ($targetMode === 'auto' && $now->isSaturday())) {
+            $tomorrow = $now->copy()->addDay();
             $targetDate = $this->holidayService->getNextBusinessDay($now);
             $effectiveMode = 'next-business-day';
             $holidayNote = '';
             $nextMonday = $now->copy()->next(Carbon::MONDAY);
             if ($this->holidayService->isHoliday($nextMonday)) {
                 $hName = $this->holidayService->getHolidayName($nextMonday);
-                $holidayNote = " (El lunes {$nextMonday->toDateString()} es festivo: '{$hName}', por lo que se salta al siguiente día hábil)";
+                $holidayNote = " (El lunes {$nextMonday->toDateString()} es festivo: '{$hName}')";
             }
-            $reasonDesc = "Siguiente día hábil tras fin de semana{$holidayNote}";
+            if ($tomorrow->lt($targetDate)) {
+                $rangeStartDateStr = $tomorrow->toDateString();
+                $reasonDesc = "Citas desde {$rangeStartDateStr} (domingo/festivos) hasta {$targetDate->toDateString()} (siguiente día hábil){$holidayNote}";
+            } else {
+                $reasonDesc = "Siguiente día hábil tras fin de semana{$holidayNote}";
+            }
         } else {
             // tomorrow / next-day / auto (Lunes a Viernes)
             $targetDate = Carbon::tomorrow($tz);
@@ -114,13 +122,16 @@ class SendAppointmentRemindersCommand extends Command
         $this->info("=== Enrutador de Recordatorios de Citas CitaClave ===");
         $this->info("Fecha de ejecución: {$now->toDateTimeString()} ({$now->locale('es')->isoFormat('dddd')})");
         $this->info("Origen: {$triggerSource} | Criterio: {$reasonDesc}");
-        $this->info("Buscando citas confirmadas para: {$targetDateStr} ({$targetDayName})...");
+        if ($rangeStartDateStr) {
+            $this->info("Buscando citas elegibles desde {$rangeStartDateStr} hasta {$targetDateStr} ({$targetDayName})...");
+        } else {
+            $this->info("Buscando citas elegibles para: {$targetDateStr} ({$targetDayName})...");
+        }
 
         try {
             $query = Appointment::withoutGlobalScopes()
                 ->with(['tenant', 'service', 'customer'])
                 ->whereIn('status', self::ELIGIBLE_STATUSES)
-                ->whereDate('appointment_date', $targetDateStr)
                 ->where(function ($q) {
                     $q->where(function ($sub) {
                         $sub->whereNotNull('client_email')->where('client_email', '!=', '');
@@ -129,6 +140,16 @@ class SendAppointmentRemindersCommand extends Command
                     });
                 });
 
+            if ($rangeStartDateStr) {
+                $query->whereDate('appointment_date', '>=', $rangeStartDateStr)
+                    ->whereDate('appointment_date', '<=', $targetDateStr)
+                    ->orderBy('appointment_date')
+                    ->orderBy('start_time');
+            } else {
+                $query->whereDate('appointment_date', $targetDateStr)
+                    ->orderBy('start_time');
+            }
+
             if (!$force) {
                 $query->whereNull('reminder_24h_sent_at');
             }
@@ -136,7 +157,9 @@ class SendAppointmentRemindersCommand extends Command
             $appointments = $query->get();
 
             if ($appointments->isEmpty()) {
-                $emptyMessage = "No se encontraron citas pendientes de recordatorio para {$targetDateStr}.";
+                $emptyMessage = $rangeStartDateStr
+                    ? "No se encontraron citas pendientes de recordatorio entre {$rangeStartDateStr} y {$targetDateStr}."
+                    : "No se encontraron citas pendientes de recordatorio para {$targetDateStr}.";
                 $this->info($emptyMessage);
 
                 if ($jobRun) {

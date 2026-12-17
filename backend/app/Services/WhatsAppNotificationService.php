@@ -1789,11 +1789,11 @@ class WhatsAppNotificationService
             'recordatorio_cita_24h' => [
                 'key' => 'recordatorio_cita_24h',
                 'name' => 'recordatorio_cita_24h',
-                'display_name' => 'Recordatorio 24 Horas Antes',
-                'description' => 'Recordatorio preventivo enviado 24h antes del turno con enlace de confirmación y políticas del salón.',
+                'display_name' => 'Recordatorio de Próxima Cita (24h / Hábil)',
+                'description' => 'Recordatorio preventivo con enlace y botón de confirmación + políticas del salón (compatible con envíos 24h, fines de semana o fechas manuales).',
                 'category' => 'UTILITY',
                 'language' => 'es_CO',
-                'body' => "🌸 ¡Tu cita es mañana!\n\n🫧Hola {{1}}, 🤍\n\n✨Te recordamos que mañana te esperamos en La Belle Nails para tu cita:\n\n💅 Servicio: {{2}}\n📅 Fecha: {{3}}\n⏰ Hora: {{4}}\n📍 Lugar: La Belle Nails Bogotá • Paola Aguilera (Bogotá)\n\n✨ ¿Nos confirmas tu asistencia? Entra al link y confirma\n{{5}}\n\n♥️Ten en cuenta nuestras políticas de agenda:\n\n✨Si necesitas modificar tu cita, te agradecemos solicitarlo con un mínimo de 48 horas de anticipación.\n\n✨ Una vez confirmada la cita, en caso de no asistir, el servicio será cobrado en su totalidad, ya que el espacio ha sido reservado exclusivamente para ti.\n\n✨ Contamos con un tiempo máximo de espera de 15 minutos.\n\n🤍 Gracias por ayudarnos a cuidar nuestra agenda y por valorar nuestro tiempo y trabajo.\n\n🫶🏻¡Te esperamos mañana!🫶🏻",
+                'body' => "🌸 ¡Recordatorio de tu próxima cita!\n\n🫧Hola {{1}}, 🤍\n\n✨Te recordamos los detalles de tu próxima cita en La Belle Nails:\n\n💅 Servicio: {{2}}\n📅 Fecha: {{3}}\n⏰ Hora: {{4}}\n📍 Lugar: La Belle Nails Bogotá • Paola Aguilera (Bogotá)\n\n✨ ¿Nos confirmas tu asistencia? Entra al link y confirma:\n{{5}}\n\n♥️Ten en cuenta nuestras políticas de agenda:\n\n✨Si necesitas modificar tu cita, te agradecemos solicitarlo con un mínimo de 48 horas de anticipación.\n\n✨ Una vez confirmada la cita, en caso de no asistir, el servicio será cobrado en su totalidad, ya que el espacio ha sido reservado exclusivamente para ti.\n\n✨ Contamos con un tiempo máximo de espera de 15 minutos.\n\n🤍 Gracias por ayudarnos a cuidar nuestra agenda y por valorar nuestro tiempo y trabajo.\n\n🫶🏻¡Te esperamos con gusto!🫶🏻",
                 'samples' => [
                     'Luisfer',
                     'Manicura Semipermanente',
