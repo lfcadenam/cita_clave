@@ -754,6 +754,10 @@ class SuperAdminController extends Controller
                     'whatsapp_status' => $effectiveWhatsappStatus,
                     'raw_whatsapp_status' => $log->whatsapp_status,
                     'whatsapp_error' => $log->whatsapp_error,
+                    'whatsapp_message_id' => $log->whatsapp_message_id ?? null,
+                    'whatsapp_delivered_at' => $log->whatsapp_delivered_at
+                        ? $log->whatsapp_delivered_at->copy()->setTimezone($tz)->toDateTimeString()
+                        : null,
                     'mail_sent' => (bool) $log->mail_sent,
                     'notified_at' => $log->notified_at ? $log->notified_at->copy()->setTimezone($tz)->toDateTimeString() : null,
                     'attendance_confirmed_at' => $confirmedAt ? $confirmedAt->copy()->setTimezone($tz)->toDateTimeString() : null,
@@ -773,6 +777,78 @@ class SuperAdminController extends Controller
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
+        ]);
+    }
+
+    /**
+     * Reenvía manualmente el recordatorio 24h de un registro específico del historial del job.
+     */
+    public function resendReminderLog(Request $request, int $logId): JsonResponse
+    {
+        if ($resp = $this->ensureSuperAdmin($request)) {
+            return $resp;
+        }
+
+        if (!Schema::hasTable('reminder_job_run_logs')) {
+            return response()->json(['success' => false, 'message' => 'Tabla de logs no disponible.'], 404);
+        }
+
+        $log = ReminderJobRunLog::find($logId);
+        if (!$log || !$log->appointment_id) {
+            return response()->json(['success' => false, 'message' => 'Registro de notificación no encontrado.'], 404);
+        }
+
+        $appointment = Appointment::withoutGlobalScopes()
+            ->with(['tenant', 'service', 'customer'])
+            ->find($log->appointment_id);
+
+        if (!$appointment) {
+            return response()->json(['success' => false, 'message' => 'Cita asociada no encontrada.'], 404);
+        }
+
+        $whatsAppService = app(\App\Services\WhatsAppNotificationService::class);
+        $sent = $whatsAppService->sendReminder24h($appointment, persistTracking: true);
+        $wamid = $whatsAppService->getLastDispatchMessageId();
+        $error = $whatsAppService->getLastDispatchError();
+
+        $updatePayload = [
+            'whatsapp_status' => $sent ? 'sent' : 'failed',
+            'whatsapp_error' => $sent ? null : mb_substr($error ?: 'Fallo al reenviar recordatorio por WhatsApp', 0, 250),
+            'notified_at' => $sent ? now() : $log->notified_at,
+        ];
+        if (Schema::hasColumn('reminder_job_run_logs', 'whatsapp_message_id') && $sent) {
+            $updatePayload['whatsapp_message_id'] = $wamid;
+            $updatePayload['whatsapp_delivered_at'] = null;
+        }
+        $log->update($updatePayload);
+
+        if ($log->reminder_job_run_id && Schema::hasTable('reminder_job_runs')) {
+            $run = ReminderJobRun::find($log->reminder_job_run_id);
+            if ($run) {
+                $sentTotal = ReminderJobRunLog::where('reminder_job_run_id', $run->id)
+                    ->whereIn('whatsapp_status', ['sent', 'delivered', 'read', 'confirmed'])
+                    ->count();
+                $failedTotal = ReminderJobRunLog::where('reminder_job_run_id', $run->id)
+                    ->where('whatsapp_status', 'failed')
+                    ->count();
+                $run->update([
+                    'sent_count' => $sentTotal,
+                    'failed_count' => $failedTotal,
+                ]);
+            }
+        }
+
+        if (!$sent) {
+            return response()->json([
+                'success' => false,
+                'message' => $error ?: 'No se pudo reenviar el recordatorio por WhatsApp.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Recordatorio reenviado a {$appointment->client_name}" . ($wamid ? " (wamid: {$wamid})." : '.'),
+            'whatsapp_message_id' => $wamid,
         ]);
     }
 

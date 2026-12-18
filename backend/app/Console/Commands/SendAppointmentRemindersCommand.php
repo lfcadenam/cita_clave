@@ -185,8 +185,11 @@ class SendAppointmentRemindersCommand extends Command
             $skippedCount = 0;
             $mailEnabled = $this->mailService->isEnabled();
 
-            // Despacho optimizado por lotes (concurrencia Http::pool para Meta y caché de sesión para Evolution)
-            $waBatchResults = $this->whatsAppService->sendReminders24hBatch($appointments, concurrency: 6);
+            // Despacho optimizado por lotes con concurrencia controlada (evita ráfagas contra Meta)
+            $waBatchResults = $this->whatsAppService->sendReminders24hBatch($appointments, concurrency: 2);
+            $hasAptWamidCol = Schema::hasColumn('appointments', 'reminder_whatsapp_message_id');
+            $hasLogWamidCol = $canPersistLogs && Schema::hasColumn('reminder_job_run_logs', 'whatsapp_message_id');
+            $failedForRetry = [];
             $logsToInsert = [];
 
             foreach ($appointments as $appointment) {
@@ -201,29 +204,43 @@ class SendAppointmentRemindersCommand extends Command
                     'sent' => false,
                     'status' => empty($appointment->client_phone) ? 'missing_phone' : 'failed',
                     'error' => empty($appointment->client_phone) ? 'Sin teléfono registrado' : 'Sin respuesta del servicio WhatsApp',
+                    'message_id' => null,
                 ];
 
                 $waSent = (bool) $waResult['sent'];
                 $waStatus = (string) $waResult['status'];
                 $waError = $waResult['error'] ? mb_substr((string) $waResult['error'], 0, 250) : null;
+                $waMessageId = !empty($waResult['message_id']) ? (string) $waResult['message_id'] : null;
 
                 $processedAt = Carbon::now($tz);
                 $updatePayload = [
                     'reminder_whatsapp_status' => $waStatus,
                     'reminder_whatsapp_error' => $waError,
                 ];
+                if ($hasAptWamidCol) {
+                    $updatePayload['reminder_whatsapp_message_id'] = $waMessageId;
+                    if ($waSent) {
+                        $updatePayload['reminder_whatsapp_delivered_at'] = null;
+                    }
+                }
 
                 if ($mailSent || $waSent) {
                     $sentCount++;
                     $updatePayload['reminder_24h_sent_at'] = $processedAt;
                     $appointment->updateQuietly($updatePayload);
                     $mailStatus = $mailEnabled ? ($mailSent ? 'Sí' : 'No') : 'Desactivado';
-                    $this->info("   [OK] Recordatorio despachado (Email: {$mailStatus} | WhatsApp: " . ($waSent ? 'Sí' : 'No') . ").");
+                    $this->info("   [OK] Recordatorio despachado (Email: {$mailStatus} | WhatsApp: " . ($waSent ? 'Sí' : 'No') . ($waMessageId ? " | wamid: {$waMessageId}" : '') . ").");
                 } else {
                     if ($waStatus === 'missing_phone' && empty($appointment->client_email)) {
                         $skippedCount++;
                     } else {
                         $failedCount++;
+                        if ($waStatus === 'failed' && !empty($appointment->client_phone)) {
+                            $failedForRetry[] = [
+                                'appointment_id' => $appointment->id,
+                                'reason' => $waError ?: 'Fallo en envío inicial del cron',
+                            ];
+                        }
                     }
                     $appointment->updateQuietly($updatePayload);
                     $this->warn("   [ERROR] No se pudo enviar el recordatorio para #{$appointment->appointment_number}.");
@@ -234,7 +251,7 @@ class SendAppointmentRemindersCommand extends Command
                         ? $appointment->appointment_date->toDateString()
                         : ($appointment->appointment_date ? (string) $appointment->appointment_date : null);
 
-                    $logsToInsert[] = [
+                    $logRow = [
                         'reminder_job_run_id' => $jobRun->id,
                         'appointment_id' => $appointment->id,
                         'tenant_id' => $appointment->tenant_id,
@@ -253,6 +270,13 @@ class SendAppointmentRemindersCommand extends Command
                         'created_at' => $processedAt,
                         'updated_at' => $processedAt,
                     ];
+
+                    if ($hasLogWamidCol) {
+                        $logRow['whatsapp_message_id'] = $waMessageId;
+                        $logRow['whatsapp_delivered_at'] = null;
+                    }
+
+                    $logsToInsert[] = $logRow;
                 }
             }
 
@@ -260,6 +284,15 @@ class SendAppointmentRemindersCommand extends Command
                 foreach (array_chunk($logsToInsert, 200) as $logChunk) {
                     ReminderJobRunLog::insert($logChunk);
                 }
+            }
+
+            // Encolar reintentos automáticos en segundo plano para cualquier envío fallido
+            foreach ($failedForRetry as $idx => $retryItem) {
+                \App\Jobs\RetryAppointmentReminderJob::dispatch(
+                    appointmentId: $retryItem['appointment_id'],
+                    reminderLogId: null,
+                    triggerReason: $retryItem['reason']
+                )->delay(now()->addSeconds(120 + ($idx * 15)));
             }
 
             $summary = "Proceso completado. Recordatorios enviados: {$sentCount}/{$appointments->count()}" . ($failedCount > 0 ? " (Fallidos: {$failedCount})" : '') . '.';

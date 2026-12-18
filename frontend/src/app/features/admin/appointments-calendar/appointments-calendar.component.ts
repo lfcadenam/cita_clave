@@ -828,6 +828,147 @@ export class AppointmentsCalendarComponent implements OnInit {
     return days;
   });
 
+  // =========================================================================
+  // VISTA MÓVIL DEL CALENDARIO (Agenda Diaria con Strip Semanal Compacto)
+  // =========================================================================
+  isMobileViewport = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+
+  private handleWindowResize = (): void => {
+    if (typeof window !== 'undefined') {
+      this.isMobileViewport.set(window.innerWidth < 768);
+    }
+  };
+
+  mobileMonthTitle = computed<string>(() => {
+    const d = this.selectedDateStr()
+      ? this.parseDateStrToLocalDate(this.selectedDateStr())
+      : this.currentDate();
+    const months = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+    return `${months[d.getMonth()]} de ${d.getFullYear()}`;
+  });
+
+  mobileWeekRangeLabel = computed<string>(() => {
+    const days = this.weekDays();
+    if (days.length < 7) return 'GMT-5';
+    const first = days[0].date;
+    const last = days[6].date;
+    const monthsLower = [
+      'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+      'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+    ];
+    const monthsShort = [
+      'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+      'jul', 'ago', 'sep', 'oct', 'nov', 'dic'
+    ];
+    if (first.getMonth() === last.getMonth()) {
+      return `${first.getDate()}–${last.getDate()} de ${monthsLower[first.getMonth()]} · GMT-5`;
+    }
+    return `${first.getDate()} ${monthsShort[first.getMonth()]} – ${last.getDate()} ${monthsShort[last.getMonth()]} · GMT-5`;
+  });
+
+  mobileSelectedDayTitle = computed<string>(() => {
+    const d = this.selectedDateStr()
+      ? this.parseDateStrToLocalDate(this.selectedDateStr())
+      : this.currentDate();
+    const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    return `${dayNames[d.getDay()]} ${d.getDate()}`;
+  });
+
+  mobileSelectedDayIsToday = computed<boolean>(() => this.selectedDateStr() === this.todayStr);
+
+  mobileSelectedDayItems = computed<Array<{
+    id: string;
+    type: 'appointment' | 'block';
+    sortKey: number;
+    timeLabel: string;
+    appointment?: AdminAppointment;
+    block?: { slot: any; timeRange: string };
+  }>>(() => {
+    const dateStr = this.selectedDateStr() || this.todayStr;
+    const items: Array<{
+      id: string;
+      type: 'appointment' | 'block';
+      sortKey: number;
+      timeLabel: string;
+      appointment?: AdminAppointment;
+      block?: { slot: any; timeRange: string };
+    }> = [];
+
+    for (const pos of this.getPositionedAppointmentsForDate(dateStr)) {
+      items.push({
+        id: `apt-${pos.appointment.id}`,
+        type: 'appointment',
+        sortKey: pos.topPx,
+        timeLabel: this.formatTime12hForChat(pos.appointment.start_time),
+        appointment: pos.appointment,
+      });
+    }
+
+    for (const blk of this.getPositionedBlockedSlotsForDate(dateStr)) {
+      items.push({
+        id: `blk-${blk.slot.id}`,
+        type: 'block',
+        sortKey: blk.topPx,
+        timeLabel: this.formatTime12hForChat(blk.slot.start_time),
+        block: { slot: blk.slot, timeRange: blk.timeRange },
+      });
+    }
+
+    return items.sort((a, b) => a.sortKey - b.sortKey);
+  });
+
+  mobileSelectedDaySummary = computed<string>(() => {
+    const items = this.mobileSelectedDayItems();
+    const aptCount = items.filter(i => i.type === 'appointment').length;
+    const blkCount = items.filter(i => i.type === 'block').length;
+    const parts: string[] = [];
+    if (aptCount > 0) parts.push(`${aptCount} ${aptCount === 1 ? 'cita' : 'citas'}`);
+    if (blkCount > 0) parts.push(`${blkCount} ${blkCount === 1 ? 'bloqueo' : 'bloqueos'}`);
+    return parts.length > 0 ? parts.join(' · ') : 'Sin citas programadas';
+  });
+
+  mobilePrevWeek(): void {
+    const d = this.parseDateStrToLocalDate(this.selectedDateStr() || this.todayStr);
+    d.setDate(d.getDate() - 7);
+    const nextStr = this.formatDate(d);
+    this.currentDate.set(d);
+    this.selectedDateStr.set(nextStr);
+    this.loadAppointmentsForCurrentRange();
+  }
+
+  mobileNextWeek(): void {
+    const d = this.parseDateStrToLocalDate(this.selectedDateStr() || this.todayStr);
+    d.setDate(d.getDate() + 7);
+    const nextStr = this.formatDate(d);
+    this.currentDate.set(d);
+    this.selectedDateStr.set(nextStr);
+    this.loadAppointmentsForCurrentRange();
+  }
+
+  getMobileDayHasAppointments(dateStr: string): boolean {
+    return this.filteredAppointments().some(a => a.date === dateStr);
+  }
+
+  getMobileTimePillClass(apt: AdminAppointment): string {
+    switch (apt.status) {
+      case 'CONFIRMED':
+        return 'bg-emerald-50 text-[#00A862] border border-emerald-200/70';
+      case 'PENDING_CONFIRMATION':
+      case 'PENDING_VERIFICATION':
+      case 'PENDING_DEPOSIT':
+        return 'bg-amber-50 text-amber-800 border border-amber-200/70';
+      case 'COMPLETED':
+        return 'bg-purple-50 text-purple-700 border border-purple-200/70';
+      case 'IN_PROGRESS':
+        return 'bg-sky-50 text-sky-700 border border-sky-200/70';
+      default:
+        return 'bg-slate-100 text-slate-700 border border-slate-200/70';
+    }
+  }
+
   monthCells = computed<CalendarMonthCell[]>(() => {
     const ref = this.currentDate();
     const year = ref.getFullYear();
@@ -1109,6 +1250,8 @@ export class AppointmentsCalendarComponent implements OnInit {
 
     window.addEventListener('focus', this.handleWindowFocus);
     document.addEventListener('visibilitychange', this.handleWindowFocus);
+    window.addEventListener('resize', this.handleWindowResize);
+    this.handleWindowResize();
   }
 
   ngOnDestroy(): void {
@@ -1118,6 +1261,7 @@ export class AppointmentsCalendarComponent implements OnInit {
     }
     window.removeEventListener('focus', this.handleWindowFocus);
     document.removeEventListener('visibilitychange', this.handleWindowFocus);
+    window.removeEventListener('resize', this.handleWindowResize);
   }
 
   // =========================================================================

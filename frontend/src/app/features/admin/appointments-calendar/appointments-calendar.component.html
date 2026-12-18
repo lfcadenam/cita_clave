@@ -1110,7 +1110,243 @@
       <!-- SECCIÓN: CALENDARIO & GRILLA INTERACTIVA (100% ANCHO EXPANSIVO)           -->
       <!-- ========================================================================= -->
       @if (activeSection() === 'calendario') {
-        
+
+        @if (isMobileViewport()) {
+        <!-- ========================================================================= -->
+        <!-- VISTA MÓVIL DEL CALENDARIO (Agenda Diaria + Strip Semanal Compacto)       -->
+        <!-- ========================================================================= -->
+        <div class="flex flex-col gap-4">
+
+          <!-- Título -->
+          <div class="px-1 pt-0.5">
+            <h1 class="text-[26px] font-black text-slate-900 tracking-tight leading-tight">
+              Calendario de citas
+            </h1>
+          </div>
+
+          <!-- Botones de Acción Rápida (2 Píldoras Simétricas) -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              (click)="openNewAppointmentModal()"
+              class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#00C975] hover:bg-[#00b067] text-white text-sm font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+              </svg>
+              <span>Agendar cita</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="openCreateBlockModal(selectedDateStr())"
+              class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-800 text-sm font-semibold shadow-2xs active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <span>Bloquear horario</span>
+            </button>
+          </div>
+
+          <!-- Tarjeta de Navegación y Strip Semanal -->
+          <div class="bg-white rounded-[24px] border border-slate-200/80 shadow-xs p-4 flex flex-col gap-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <h2 class="text-base font-bold text-slate-900 leading-tight truncate">
+                  {{ mobileMonthTitle() }}
+                </h2>
+                <p class="text-xs text-slate-500 font-medium mt-0.5 truncate">
+                  {{ mobileWeekRangeLabel() }}
+                </p>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  (click)="goToToday()"
+                  class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#00A862] transition-colors cursor-pointer"
+                >
+                  Hoy
+                </button>
+                <button
+                  type="button"
+                  (click)="mobilePrevWeek()"
+                  class="w-8 h-8 flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                  aria-label="Semana anterior"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  (click)="mobileNextWeek()"
+                  class="w-8 h-8 flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                  aria-label="Semana siguiente"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- 7 Días de la Semana -->
+            <div class="grid grid-cols-7 gap-1 pt-3 border-t border-slate-100">
+              @for (day of weekDays(); track day.dateStr) {
+                <button
+                  type="button"
+                  (click)="selectCalendarDay(day.dateStr, false)"
+                  [ngClass]="day.isSelected
+                    ? 'bg-emerald-50 border-[#00C975]/60 text-[#00A862] shadow-2xs'
+                    : (day.isToday
+                      ? 'bg-slate-50 border-slate-200 text-slate-900'
+                      : 'bg-transparent border-transparent text-slate-700 hover:bg-slate-50')"
+                  class="flex flex-col items-center justify-center py-2 px-1 rounded-2xl border transition-all cursor-pointer"
+                >
+                  <span
+                    [ngClass]="day.isSelected ? 'text-[#00A862]' : 'text-slate-400'"
+                    class="text-[10px] font-bold uppercase tracking-wide"
+                  >
+                    {{ day.dayName }}
+                  </span>
+                  <span class="text-base font-extrabold leading-tight mt-0.5">
+                    {{ day.dayNumber }}
+                  </span>
+                  <span
+                    class="w-1 h-1 rounded-full mt-1"
+                    [ngClass]="getMobileDayHasAppointments(day.dateStr) ? (day.isSelected ? 'bg-[#00C975]' : 'bg-emerald-400') : 'bg-transparent'"
+                  ></span>
+                </button>
+              }
+            </div>
+          </div>
+
+          <!-- Encabezado del Día Seleccionado -->
+          <div class="flex items-center justify-between px-1 pt-1">
+            <div>
+              <h3 class="text-xl font-black text-slate-900 tracking-tight leading-tight">
+                {{ mobileSelectedDayTitle() }}
+              </h3>
+              <p class="text-xs text-slate-500 font-medium mt-0.5">
+                {{ mobileSelectedDaySummary() }}
+              </p>
+            </div>
+            @if (mobileSelectedDayIsToday()) {
+              <span class="px-3 py-1 rounded-full bg-emerald-50 text-[#00A862] border border-emerald-200/70 text-xs font-bold">
+                Hoy
+              </span>
+            }
+          </div>
+
+          <!-- Listado Cronológico de Citas y Bloqueos -->
+          @if (isLoading()) {
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-8 flex flex-col items-center justify-center gap-2.5 text-center">
+              <span class="inline-block w-7 h-7 border-[3px] border-[#00C975] border-t-transparent rounded-full animate-spin"></span>
+              <span class="text-xs font-semibold text-slate-500">Cargando agenda del día...</span>
+            </div>
+          } @else if (mobileSelectedDayItems().length === 0) {
+            <div class="bg-white rounded-2xl border border-dashed border-slate-200 p-7 text-center flex flex-col items-center gap-3">
+              <p class="text-sm font-bold text-slate-700">No hay citas ni bloqueos para este día</p>
+              <p class="text-xs text-slate-400">Puedes agendar una nueva cita o bloquear una franja horaria.</p>
+              <button
+                type="button"
+                (click)="openNewAppointmentModal()"
+                class="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00C975] hover:bg-[#00b067] text-white text-xs font-bold shadow-xs cursor-pointer"
+              >
+                <span>+ Agendar cita</span>
+              </button>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2.5">
+              @for (item of mobileSelectedDayItems(); track item.id) {
+                @if (item.type === 'appointment' && item.appointment) {
+                  <div
+                    (click)="onAppointmentCardClicked(item.appointment, $event)"
+                    class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-3.5 flex items-start gap-3 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <!-- Hora -->
+                    <span
+                      [ngClass]="getMobileTimePillClass(item.appointment)"
+                      class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums"
+                    >
+                      {{ item.timeLabel }}
+                    </span>
+
+                    <!-- Datos principales -->
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-start justify-between gap-2">
+                        <h4 class="text-sm font-bold text-slate-900 truncate leading-snug">
+                          {{ item.appointment.client.name }}
+                        </h4>
+                        @if ((item.appointment.financials.total_amount || 0) > 0) {
+                          <span class="text-sm font-extrabold text-slate-900 shrink-0 tabular-nums">
+                            {{ formatCurrency(item.appointment.financials.total_amount) }}
+                          </span>
+                        }
+                      </div>
+
+                      <p class="text-xs text-slate-500 truncate mt-0.5">
+                        {{ item.appointment.service.name }}
+                      </p>
+
+                      <!-- Badge de Estado -->
+                      <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                        @if (item.appointment.attendance_confirmed_at) {
+                          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#00A862] border border-emerald-200/70 text-[11px] font-bold">
+                            <span aria-hidden="true">✓</span>
+                            <span>Confirmada por WhatsApp</span>
+                          </span>
+                        } @else {
+                          <span
+                            [ngClass]="getStatusBadgeClass(item.appointment.status, item.appointment.attendance_confirmed_at)"
+                            class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                          >
+                            {{ getStatusLabel(item.appointment.status) }}
+                          </span>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                } @else if (item.type === 'block' && item.block) {
+                  <div
+                    (click)="onBlockedSlotClicked(item.block.slot, $event)"
+                    class="bg-slate-50/90 rounded-2xl border border-dashed border-slate-300 p-3.5 flex items-start gap-3 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <!-- Hora bloqueo -->
+                    <span class="px-2.5 py-1.5 rounded-xl bg-slate-200/80 text-slate-700 text-xs font-extrabold whitespace-nowrap shrink-0 tabular-nums">
+                      {{ item.timeLabel }}
+                    </span>
+
+                    <!-- Detalle bloqueo -->
+                    <div class="flex-1 min-w-0">
+                      <h4 class="text-sm font-bold text-slate-800 truncate leading-snug">
+                        {{ item.block.slot.title }}
+                      </h4>
+                      <p class="text-xs text-slate-500 truncate mt-0.5">
+                        {{ item.block.timeRange }} · {{ item.block.slot.is_recurring ? 'Recurrente' : 'Puntual' }}
+                      </p>
+                      <div class="mt-2">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-[11px] font-semibold">
+                          <svg class="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                          </svg>
+                          <span>Horario bloqueado</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          }
+
+        </div>
+        } @else {
+        <!-- ========================================================================= -->
+        <!-- VISTA ESCRITORIO / TABLET DEL CALENDARIO (md en adelante)                 -->
+        <!-- ========================================================================= -->
         <!-- ENCABEZADO DEDICADO DEL CALENDARIO -->
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-1 pb-1">
           <div>
@@ -1519,23 +1755,23 @@
                       ]"
                       class="py-2.5 flex items-start gap-4 px-2 rounded-xl transition-colors"
                     >
-                      <span class="w-20 text-xs font-bold text-slate-400 pt-1">{{ hr.hour12 }}</span>
-                      <div class="flex-1 flex flex-wrap gap-2">
+                      <span class="w-16 sm:w-20 shrink-0 text-xs font-bold text-slate-400 pt-1 whitespace-nowrap">{{ hr.hour12 }}</span>
+                      <div class="flex-1 min-w-0 flex flex-wrap gap-2">
                         @for (apt of getAppointmentsForDateAndHour(selectedDateStr(), hr.hourNum); track apt.id) {
                           <div 
                             draggable="true"
                             (dragstart)="onAppointmentDragStart($event, apt)"
                             (dragend)="onAppointmentDragEnd($event)"
                             (click)="onAppointmentCardClicked(apt, $event)"
-                            class="p-3 rounded-2xl bg-white border border-slate-200/90 hover:border-emerald-500 shadow-2xs hover:shadow-xs cursor-grab active:cursor-grabbing flex items-center justify-between gap-4 min-w-[280px] transition-all"
+                            class="w-full sm:w-auto sm:min-w-[280px] p-3 rounded-2xl bg-white border border-slate-200/90 hover:border-emerald-500 shadow-2xs hover:shadow-xs cursor-grab active:cursor-grabbing flex items-center justify-between gap-4 transition-all"
                             [ngClass]="[
                               getCalendarStatusClass(apt.status, apt.attendance_confirmed_at),
                               draggedAppointment()?.id === apt.id ? 'opacity-40 scale-[0.98] ring-2 ring-[#00C975]' : ''
                             ]"
                             title="Arrastra con el cursor para mover a otra hora"
                           >
-                            <div>
-                              <div class="flex items-center gap-2">
+                            <div class="min-w-0">
+                              <div class="flex items-center flex-wrap gap-2">
                                 <span class="font-bold text-xs text-slate-900">{{ apt.client.name }}</span>
                                 <span [ngClass]="getStatusBadgeClass(apt.status, apt.attendance_confirmed_at)" class="text-[9px] font-bold px-1.5 py-0.5 rounded-md">
                                   {{ getStatusLabel(apt.status) }}
@@ -1546,7 +1782,7 @@
                                   </span>
                                 }
                               </div>
-                              <span class="text-[11px] text-slate-500 block mt-0.5">{{ apt.service.name }} • {{ apt.start_time | time12h }} - {{ apt.end_time | time12h }}</span>
+                              <span class="text-[11px] text-slate-500 block mt-0.5 truncate">{{ apt.service.name }} • {{ apt.start_time | time12h }} - {{ apt.end_time | time12h }}</span>
                             </div>
                             <div class="text-right shrink-0">
                               <span class="text-xs font-bold text-emerald-700 block">{{ formatCurrency(apt.financials.total_amount) }}</span>
@@ -1559,18 +1795,18 @@
                         @for (slot of getBlockedSlotsForDateAndHour(selectedDateStr(), hr.hourNum); track slot.id) {
                           <div 
                             (click)="onBlockedSlotClicked(slot, $event)"
-                            class="p-2.5 rounded-2xl bg-slate-100/90 border border-dashed border-slate-300 text-slate-700 flex items-center justify-between gap-3 min-w-[260px] cursor-pointer hover:bg-slate-200/70 transition-colors select-none"
+                            class="w-full sm:w-auto sm:min-w-[260px] p-2.5 rounded-2xl bg-slate-100/90 border border-dashed border-slate-300 text-slate-700 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-200/70 transition-colors select-none"
                             style="background-image: repeating-linear-gradient(135deg, rgba(203, 213, 225, 0.25), rgba(203, 213, 225, 0.25) 8px, transparent 8px, transparent 16px);"
                             title="🔒 Horario bloqueado. Clic para gestionar o eliminar bloqueo"
                           >
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
                               <span class="w-7 h-7 rounded-xl bg-slate-200/80 flex items-center justify-center text-slate-600 shrink-0">
                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
                                 </svg>
                               </span>
-                              <div>
-                                <span class="font-bold text-xs text-slate-800 block">{{ slot.title }}</span>
+                              <div class="min-w-0">
+                                <span class="font-bold text-xs text-slate-800 block truncate">{{ slot.title }}</span>
                                 <span class="text-[10px] text-slate-500 font-mono">{{ slot.start_time | time12h }} – {{ slot.end_time | time12h }} (Bloqueado)</span>
                               </div>
                             </div>
@@ -1602,6 +1838,7 @@
             }
 
         </div>
+        }
       }
 
       <!-- ========================================================================= -->

@@ -594,6 +594,34 @@ export class AdminSuperAdminComponent implements OnInit {
     this.loadRunNotifications(run.id, page);
   }
 
+  readonly resendingLogId = signal<number | null>(null);
+
+  resendReminderNotification(notif: ReminderJobRunNotificationItem): void {
+    if (this.resendingLogId() !== null) {
+      return;
+    }
+
+    this.resendingLogId.set(notif.id);
+    this.superAdminService.resendReminderLog(notif.id).subscribe({
+      next: (res) => {
+        this.resendingLogId.set(null);
+        this.nuvexNotify.success('Recordatorio reenviado', res.message || 'El mensaje fue despachado nuevamente por WhatsApp.');
+        const run = this.selectedReminderRun();
+        if (run) {
+          this.loadRunNotifications(run.id, this.runNotificationsPage());
+        }
+      },
+      error: (err) => {
+        this.resendingLogId.set(null);
+        this.nuvexNotify.error('No se pudo reenviar', err?.error?.message || 'Ocurrió un error al reintentar el envío por WhatsApp.');
+        const run = this.selectedReminderRun();
+        if (run) {
+          this.loadRunNotifications(run.id, this.runNotificationsPage());
+        }
+      }
+    });
+  }
+
   changeRunNotificationsPerPage(perPage: number | string): void {
     const run = this.selectedReminderRun();
     const parsed = Number(perPage) || 10;

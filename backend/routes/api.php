@@ -201,6 +201,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/reminder-runs', [SuperAdminController::class, 'getReminderJobRuns']);
         Route::get('/reminder-runs/{runId}/notifications', [SuperAdminController::class, 'getReminderJobRunNotifications'])
             ->whereNumber('runId');
+        Route::post('/reminder-logs/{logId}/resend', [SuperAdminController::class, 'resendReminderLog'])
+            ->whereNumber('logId');
 
         // Plantillas de Correo Electrónico
         Route::get('/email-templates', [SuperAdminController::class, 'getEmailTemplates']);

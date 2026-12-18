@@ -155,6 +155,16 @@ export class SuperAdminService {
   }
 
   /**
+   * Reenviar manualmente un recordatorio específico desde el historial de ejecución.
+   */
+  resendReminderLog(logId: number): Observable<{ success: boolean; message: string; whatsapp_message_id?: string | null }> {
+    return this.http.post<{ success: boolean; message: string; whatsapp_message_id?: string | null }>(
+      `${this.apiUrl}/reminder-logs/${encodeURIComponent(logId)}/resend`,
+      {}
+    );
+  }
+
+  /**
    * Obtener catálogo de plantillas de correo y estado SMTP.
    */
   getEmailTemplates(): Observable<EmailTemplatesCatalogData> {
@@ -228,9 +238,11 @@ export interface ReminderJobRunNotificationItem {
   tenant_name: string | null;
   appointment_date: string;
   start_time: string;
-  whatsapp_status: 'confirmed' | 'sent' | 'failed' | 'missing_phone' | 'pending' | string;
+  whatsapp_status: 'confirmed' | 'read' | 'delivered' | 'sent' | 'failed' | 'missing_phone' | 'pending' | string;
   raw_whatsapp_status: string;
   whatsapp_error: string | null;
+  whatsapp_message_id?: string | null;
+  whatsapp_delivered_at?: string | null;
   mail_sent: boolean;
   notified_at: string | null;
   attendance_confirmed_at: string | null;

@@ -35,6 +35,9 @@ class WhatsAppNotificationService
     /** @var string|null Último detalle de error registrado en un despacho */
     protected ?string $lastDispatchError = null;
 
+    /** @var string|null Último ID de mensaje (wamid) devuelto por Meta Cloud API */
+    protected ?string $lastDispatchMessageId = null;
+
     public function __construct()
     {
         $this->enabled = (bool) config('whatsapp.enabled', true);
@@ -47,6 +50,11 @@ class WhatsAppNotificationService
     public function getLastDispatchError(): ?string
     {
         return $this->lastDispatchError;
+    }
+
+    public function getLastDispatchMessageId(): ?string
+    {
+        return $this->lastDispatchMessageId;
     }
 
     /**
@@ -445,6 +453,7 @@ class WhatsAppNotificationService
     public function sendReminder24h(Appointment $appointment, bool $persistTracking = true): bool
     {
         $this->lastDispatchError = null;
+        $this->lastDispatchMessageId = null;
         $clientPhone = $appointment->client_phone;
         if (blank($clientPhone)) {
             $this->lastDispatchError = 'Sin teléfono registrado';
@@ -468,15 +477,20 @@ class WhatsAppNotificationService
 
         if ($persistTracking) {
             if ($sent) {
-                $appointment->update([
+                $update = [
                     'reminder_24h_sent_at' => now(),
                     'reminder_whatsapp_status' => 'sent',
                     'reminder_whatsapp_error' => null,
-                ]);
+                ];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('appointments', 'reminder_whatsapp_message_id')) {
+                    $update['reminder_whatsapp_message_id'] = $this->lastDispatchMessageId;
+                    $update['reminder_whatsapp_delivered_at'] = null;
+                }
+                $appointment->updateQuietly($update);
             } else {
-                $appointment->update([
+                $appointment->updateQuietly([
                     'reminder_whatsapp_status' => 'failed',
-                    'reminder_whatsapp_error' => $this->lastDispatchError ?: 'Fallo en la entrega de WhatsApp',
+                    'reminder_whatsapp_error' => mb_substr($this->lastDispatchError ?: 'Fallo en la entrega de WhatsApp', 0, 250),
                 ]);
             }
         }
@@ -485,13 +499,13 @@ class WhatsAppNotificationService
     }
 
     /**
-     * Envía recordatorios 24h en lote con concurrencia (Http::pool) para Meta Cloud API
-     * y con caché de sesión para Evolution API, minimizando el tiempo total del job.
+     * Envía recordatorios 24h en lote con concurrencia controlada (Http::pool) para Meta Cloud API
+     * y con caché de sesión para Evolution API, evitando ráfagas y capturando el wamid real de entrega.
      *
      * @param Collection<int, Appointment> $appointments
-     * @return array<int, array{sent: bool, status: string, error: ?string}>
+     * @return array<int, array{sent: bool, status: string, error: ?string, message_id: ?string}>
      */
-    public function sendReminders24hBatch(Collection $appointments, int $concurrency = 6): array
+    public function sendReminders24hBatch(Collection $appointments, int $concurrency = 2): array
     {
         $results = [];
         $metaPoolQueue = [];
@@ -504,6 +518,7 @@ class WhatsAppNotificationService
                     'sent' => false,
                     'status' => 'missing_phone',
                     'error' => 'Sin teléfono registrado',
+                    'message_id' => null,
                 ];
                 continue;
             }
@@ -513,6 +528,7 @@ class WhatsAppNotificationService
                     'sent' => true,
                     'status' => 'sent',
                     'error' => null,
+                    'message_id' => null,
                 ];
                 continue;
             }
@@ -556,6 +572,7 @@ class WhatsAppNotificationService
                     'sent' => false,
                     'status' => 'failed',
                     'error' => 'El destinatario coincide con el número comercial del salón',
+                    'message_id' => null,
                 ];
                 continue;
             }
@@ -625,15 +642,18 @@ class WhatsAppNotificationService
         }
 
         if (!empty($metaPoolQueue)) {
-            $chunkSize = max(1, min(10, $concurrency));
-            foreach (array_chunk($metaPoolQueue, $chunkSize) as $chunk) {
+            $chunkSize = max(1, min(5, $concurrency));
+            $chunks = array_chunk($metaPoolQueue, $chunkSize);
+            $totalChunks = count($chunks);
+
+            foreach ($chunks as $chunkIdx => $chunk) {
                 $responses = Http::pool(function (Pool $pool) use ($chunk) {
                     foreach ($chunk as $item) {
                         $key = (string) $item['appointment']->id;
                         $pool->as($key)
                             ->acceptJson()
                             ->withToken($item['token'])
-                            ->timeout(12)
+                            ->timeout(15)
                             ->withOptions([
                                 'force_ip_resolve' => 'v4',
                                 'connect_timeout' => 8,
@@ -649,12 +669,14 @@ class WhatsAppNotificationService
                     $resp = $responses[$key] ?? null;
 
                     if ($resp instanceof \Illuminate\Http\Client\Response && $resp->successful()) {
-                        $wamid = $resp->json()['messages'][0]['id'] ?? 'OK';
-                        Log::info("[WhatsApp Meta][Pool] Plantilla '{$item['template_name']}' ({$item['lang']}) enviada a +{$item['phone']} (wamid: {$wamid}).");
+                        $wamid = $resp->json()['messages'][0]['id'] ?? null;
+                        $wamidDisplay = $wamid ?: 'OK';
+                        Log::info("[WhatsApp Meta][Pool] Plantilla '{$item['template_name']}' ({$item['lang']}) enviada a +{$item['phone']} (wamid: {$wamidDisplay}).");
                         $results[$apt->id] = [
                             'sent' => true,
                             'status' => 'sent',
                             'error' => null,
+                            'message_id' => $wamid ? (string) $wamid : null,
                         ];
                         continue;
                     }
@@ -664,8 +686,15 @@ class WhatsAppNotificationService
                         $errCode = (int) ($json['error']['code'] ?? $resp->status());
                         $errDetails = (string) ($json['error']['error_data']['details'] ?? '');
 
-                        // Si falló por plantilla/idioma/parámetros/botón, hacemos fallback individual con auto-adaptación
-                        if (in_array($errCode, [100, 132000, 132001, 132012], true) || str_contains($errDetails, 'Button at index 0') || str_contains(strtolower($errDetails), 'button')) {
+                        // Si falló por plantilla/idioma/parámetros/botón o error temporal (429/5xx), reintentar individualmente
+                        if (
+                            in_array($errCode, [100, 132000, 132001, 132012, 130429, 131016], true)
+                            || $resp->status() === 429
+                            || $resp->status() >= 500
+                            || str_contains($errDetails, 'Button at index 0')
+                            || str_contains(strtolower($errDetails), 'button')
+                        ) {
+                            usleep(500_000);
                             $results[$apt->id] = $this->executeSingleReminderForBatch($apt);
                             continue;
                         }
@@ -676,19 +705,35 @@ class WhatsAppNotificationService
                             'sent' => false,
                             'status' => 'failed',
                             'error' => mb_substr((string) ($parsed['message'] ?? 'Fallo al entregar mensaje vía WhatsApp'), 0, 250),
+                            'message_id' => null,
                         ];
                         continue;
                     }
 
+                    // Error de red/timeout: 1 reintento individual inmediato antes de marcar fallido
                     $errMsg = $resp instanceof \Throwable
                         ? 'Excepción de red al conectar con Meta Graph API: ' . $resp->getMessage()
                         : 'Sin respuesta de Meta Graph API';
-                    Log::error("[WhatsApp Meta][Pool] {$errMsg}");
+                    Log::warning("[WhatsApp Meta][Pool] {$errMsg} — Reintentando individualmente para +{$item['phone']}...");
+                    usleep(600_000);
+                    $retryResult = $this->executeSingleReminderForBatch($apt);
+                    if ($retryResult['sent']) {
+                        $results[$apt->id] = $retryResult;
+                        continue;
+                    }
+
+                    Log::error("[WhatsApp Meta][Pool] Reintento fallido para +{$item['phone']}: " . ($retryResult['error'] ?? $errMsg));
                     $results[$apt->id] = [
                         'sent' => false,
                         'status' => 'failed',
-                        'error' => mb_substr($errMsg, 0, 250),
+                        'error' => mb_substr($retryResult['error'] ?? $errMsg, 0, 250),
+                        'message_id' => null,
                     ];
+                }
+
+                // Pausa breve entre chunks para evitar ráfagas contra Meta Cloud API
+                if ($chunkIdx < $totalChunks - 1) {
+                    usleep(450_000);
                 }
             }
         }
@@ -699,7 +744,7 @@ class WhatsAppNotificationService
     /**
      * Ejecuta el envío individual de un recordatorio sin persistir tracking (para el orquestador en lote).
      *
-     * @return array{sent: bool, status: string, error: ?string}
+     * @return array{sent: bool, status: string, error: ?string, message_id: ?string}
      */
     protected function executeSingleReminderForBatch(Appointment $appointment): array
     {
@@ -709,13 +754,55 @@ class WhatsAppNotificationService
                 'sent' => $sent,
                 'status' => $sent ? 'sent' : 'failed',
                 'error' => $sent ? null : mb_substr($this->lastDispatchError ?: 'Fallo al entregar mensaje vía WhatsApp', 0, 250),
+                'message_id' => $sent ? $this->lastDispatchMessageId : null,
             ];
         } catch (\Throwable $e) {
             return [
                 'sent' => false,
                 'status' => 'failed',
                 'error' => mb_substr($e->getMessage(), 0, 250),
+                'message_id' => null,
             ];
+        }
+    }
+
+    /**
+     * Alerta a la administradora del salón cuando un recordatorio 24h falla definitivamente en WhatsApp,
+     * incluyendo un enlace directo wa.me para contactar a la clienta sin perder la cita.
+     */
+    public function sendAdminReminderFailureAlert(Appointment $appointment, string $reason): bool
+    {
+        $cacheKey = "wa_reminder_fail_alert:{$appointment->id}";
+        if (!Cache::add($cacheKey, true, now()->addMinutes(30))) {
+            return false;
+        }
+
+        $adminPhone = $this->resolveAdminPhone($appointment);
+        if (blank($adminPhone)) {
+            return false;
+        }
+
+        $appointment->loadMissing(['tenant', 'service']);
+        $dateFormatted = Carbon::parse($appointment->appointment_date)->locale('es')->isoFormat('dddd D [de] MMMM');
+        $startTime = Appointment::formatTime12h($appointment->start_time);
+        $clientPhoneClean = $this->sanitizePhoneNumber((string) $appointment->client_phone);
+        $waDirect = !empty($clientPhoneClean) ? "https://wa.me/{$clientPhoneClean}" : 'Sin teléfono';
+        $shortReason = mb_substr(trim($reason) ?: 'Error no especificado por WhatsApp', 0, 180);
+
+        $message = "Alerta de Recordatorio No Entregado\n\n"
+            . "No se pudo entregar el recordatorio automático de WhatsApp para la siguiente cita:\n\n"
+            . "Cita: #{$appointment->appointment_number}\n"
+            . "Clienta: {$appointment->client_name}\n"
+            . "Fecha: {$dateFormatted} - {$startTime}\n"
+            . "Servicio: " . ($appointment->service?->name ?? 'Servicio') . "\n"
+            . "Motivo: {$shortReason}\n\n"
+            . "Contactar directo por WhatsApp:\n{$waDirect}";
+
+        try {
+            return $this->sendMessage($adminPhone, $message, $appointment->tenant);
+        } catch (\Throwable $e) {
+            Log::warning("[WhatsApp] No se pudo enviar alerta de fallo de recordatorio al admin para cita #{$appointment->appointment_number}: " . $e->getMessage());
+            return false;
         }
     }
 
@@ -1488,6 +1575,7 @@ class WhatsAppNotificationService
 
             if ($response->successful()) {
                 $wamid = $json['messages'][0]['id'] ?? 'OK';
+                $this->lastDispatchMessageId = ($wamid && $wamid !== 'OK') ? (string) $wamid : null;
                 Log::info("[WhatsApp Meta] Plantilla '{$templateName}' ({$lang}) enviada a +{$sanitizedPhone} (wamid: {$wamid}).");
                 return [
                     'success' => true,

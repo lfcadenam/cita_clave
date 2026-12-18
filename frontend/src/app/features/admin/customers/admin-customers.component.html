@@ -1,4 +1,206 @@
-        <div class="bg-white rounded-[32px] border border-slate-200/80 shadow-xs p-6 flex flex-col gap-5">
+        <!-- ========================================================================= -->
+        <!-- VISTA MÓVIL DE CLIENTES (Tarjetas limpias CRM + acciones rápidas)         -->
+        <!-- ========================================================================= -->
+        <div class="md:hidden flex flex-col gap-4">
+
+          <!-- Encabezado Móvil -->
+          <div class="px-1 pt-0.5">
+            <h1 class="text-[26px] font-black text-slate-900 tracking-tight leading-tight">
+              Clientes
+            </h1>
+            <p class="text-xs text-slate-500 font-medium mt-0.5">
+              {{ crmTotalItems() }} {{ crmTotalItems() === 1 ? 'clienta registrada' : 'clientas registradas' }}
+            </p>
+          </div>
+
+          <!-- Botón Principal -->
+          <button
+            type="button"
+            (click)="openCreateCustomerModal()"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#00C975] hover:bg-[#00b067] text-white text-sm font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Registrar clienta</span>
+          </button>
+
+          <!-- Buscador -->
+          <div class="relative">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              [ngModel]="crmSearch()"
+              (ngModelChange)="onCrmSearchChange($event)"
+              placeholder="Buscar por nombre, celular o email..."
+              class="w-full pl-10 pr-4 py-2.5 rounded-2xl text-sm bg-white border border-slate-200/90 text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#00C975]/30 focus:border-[#00C975]"
+            />
+          </div>
+
+          <!-- Listado de Tarjetas -->
+          @if (isLoadingCustomers()) {
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-8 flex flex-col items-center justify-center gap-2.5 text-center">
+              <span class="inline-block w-7 h-7 border-[3px] border-[#00C975] border-t-transparent rounded-full animate-spin"></span>
+              <span class="text-xs font-semibold text-slate-500">Cargando clientas...</span>
+            </div>
+          } @else if (crmCustomers().length === 0) {
+            <div class="bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center gap-2">
+              <p class="text-sm font-bold text-slate-700">No se encontraron clientas</p>
+              <p class="text-xs text-slate-400">Prueba con otro nombre, teléfono o correo.</p>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2.5">
+              @for (cust of crmCustomers(); track cust.id) {
+                <div
+                  [ngClass]="cust.is_active === false ? 'bg-slate-50/80 border-slate-200/70 opacity-85' : 'bg-white border-slate-200/80'"
+                  class="rounded-2xl border shadow-2xs p-3.5 flex flex-col gap-2.5"
+                >
+                  <!-- Info Principal -->
+                  <div class="flex items-start gap-3">
+                    <div
+                      [ngClass]="cust.is_active === false ? 'bg-slate-200/70 text-slate-500 border-slate-200' : 'bg-emerald-50 text-[#00A862] border-emerald-200/70'"
+                      class="w-10 h-10 rounded-full border font-extrabold text-sm flex items-center justify-center shrink-0"
+                    >
+                      {{ cust.name.substring(0, 1).toUpperCase() }}
+                    </div>
+
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <h3 class="text-sm font-bold text-slate-900 truncate leading-snug">
+                            {{ cust.name }}
+                          </h3>
+                          @if (cust.nickname) {
+                            <span class="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 rounded-md shrink-0">
+                              "{{ cust.nickname }}"
+                            </span>
+                          }
+                        </div>
+                        @if (cust.is_active === false) {
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600 shrink-0">
+                            Inactiva
+                          </span>
+                        }
+                      </div>
+
+                      <p class="text-xs font-semibold text-slate-600 mt-0.5">
+                        {{ cust.display_phone }}
+                      </p>
+
+                      @if (cust.email) {
+                        <p class="text-[11px] text-slate-400 truncate mt-0.5">
+                          {{ cust.email }}
+                        </p>
+                      }
+
+                      @if (cust.notes) {
+                        <p class="text-[11px] text-slate-400 truncate mt-1">
+                          {{ cust.notes }}
+                        </p>
+                      }
+
+                      @if (cust.loyalty_badge) {
+                        <div class="mt-2">
+                          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-block {{ cust.loyalty_badge.bg_class }}">
+                            {{ cust.loyalty_badge.label }}
+                          </span>
+                        </div>
+                      }
+                    </div>
+                  </div>
+
+                  <!-- Barra de Acciones -->
+                  <div class="pt-2.5 border-t border-slate-100 flex items-center gap-2">
+                    <button
+                      type="button"
+                      (click)="openCustomerAppointmentsModal(cust)"
+                      class="flex-1 py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold text-center cursor-pointer transition-colors"
+                    >
+                      Citas
+                    </button>
+                    <button
+                      type="button"
+                      (click)="openWhatsAppChat(cust.phone, cust.name)"
+                      class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#00A862] border border-emerald-200/70 text-xs font-bold text-center cursor-pointer transition-colors"
+                    >
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      (click)="openEditCustomerModal(cust)"
+                      class="flex-1 py-2 px-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold text-center cursor-pointer transition-colors"
+                    >
+                      Editar
+                    </button>
+                    @if (cust.is_active !== false) {
+                      <button
+                        type="button"
+                        (click)="openDeleteCustomerConfirm(cust)"
+                        [title]="(cust.has_appointments || (cust.completed_appointments_count > 0)) ? 'Desactivar clienta' : 'Eliminar clienta'"
+                        [ngClass]="(cust.has_appointments || (cust.completed_appointments_count > 0)) ? 'bg-amber-50 text-amber-700 border-amber-200/80' : 'bg-rose-50 text-rose-600 border-rose-200/80'"
+                        class="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        @if (cust.has_appointments || (cust.completed_appointments_count > 0)) {
+                          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                          </svg>
+                        } @else {
+                          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        }
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        (click)="toggleCustomerActive(cust)"
+                        title="Reactivar clienta"
+                        class="w-9 h-9 rounded-xl bg-emerald-50 text-[#00A862] border border-emerald-200/80 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+
+          <!-- Paginación Móvil Compacta -->
+          @if (crmTotalPages() > 1) {
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                (click)="setCrmPage(crmPage() - 1)"
+                [disabled]="crmPage() <= 1"
+                class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Anterior
+              </button>
+              <span class="text-xs font-semibold text-slate-500">
+                Página <strong class="text-slate-800">{{ crmPage() }}</strong> de {{ crmTotalPages() }}
+              </span>
+              <button
+                type="button"
+                (click)="setCrmPage(crmPage() + 1)"
+                [disabled]="crmPage() >= crmTotalPages()"
+                class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Siguiente
+              </button>
+            </div>
+          }
+
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VISTA ESCRITORIO / TABLET (Tabla CRM completa - sin cambios)              -->
+        <!-- ========================================================================= -->
+        <div class="hidden md:flex bg-white rounded-[32px] border border-slate-200/80 shadow-xs p-6 flex-col gap-5">
           
           <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>

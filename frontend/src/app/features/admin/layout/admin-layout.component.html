@@ -1,4 +1,4 @@
-<div class="nuvex-admin-layout min-h-screen bg-[#F8FAFC] text-slate-800 p-3 sm:p-5 lg:p-6 font-sans antialiased">
+<div class="nuvex-admin-layout min-h-screen bg-[#F8FAFC] text-slate-800 p-3 pb-24 sm:p-5 sm:pb-24 md:pb-6 lg:p-6 font-sans antialiased">
 
   <div class="max-w-[1800px] mx-auto flex flex-col lg:flex-row gap-6 items-start">
 
@@ -403,15 +403,16 @@
       <!-- BARRA SUPERIOR ELEVADA (TOPBAR PÍLDORA CITACLAVE) - FIJA CON DESPLAZAMIENTO -->
       <!-- ========================================================================= -->
       <div class="sticky top-0 z-40 -mt-3 sm:-mt-5 lg:-mt-6 pt-3 sm:pt-5 lg:pt-6 pb-2 bg-[#F8FAFC]/90 backdrop-blur-md transition-all">
-        <header class="w-full bg-white/95 backdrop-blur-md rounded-[28px] lg:rounded-[32px] border border-slate-200/90 shadow-sm px-5 sm:px-6 py-3 flex items-center justify-between gap-4 relative z-40">
+        <header class="w-full bg-white/95 backdrop-blur-md rounded-full lg:rounded-[32px] border border-slate-200/90 shadow-sm px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-4 relative z-40">
 
         <!-- Izquierda: Botón Menú Móvil + Logo Oficial CitaClave -->
         <div class="flex items-center gap-3.5">
-          <!-- Botón Hamburguesa en Móvil -->
+          <!-- Botón Hamburguesa en Tablet / SuperAdmin Móvil (en móvil normal se usa 'Más' en barra inferior) -->
           <button
             type="button"
             (click)="toggleSidebar()"
-            class="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+            [ngClass]="isSuperAdmin() ? 'lg:hidden' : 'hidden md:inline-flex lg:hidden'"
+            class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
             title="Abrir menú de navegación"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -510,7 +511,7 @@
       <!-- ========================================================================= -->
       <!-- PIE DE PÁGINA (FOOTER OFICIAL NUVEX TECNOLOGÍA)                           -->
       <!-- ========================================================================= -->
-      <footer class="mt-auto pt-6 pb-2 px-2 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400 border-t border-slate-200/60 select-none">
+      <footer class="hidden md:flex mt-auto pt-6 pb-2 px-2 flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400 border-t border-slate-200/60 select-none">
         <div class="flex items-center gap-2">
           <span class="font-bold text-slate-700 tracking-tight">CitaClave</span>
           <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold tracking-wide">
@@ -605,6 +606,72 @@
 
       </div>
     </div>
+  }
+
+  <!-- ========================================================================= -->
+  <!-- BARRA DE NAVEGACIÓN INFERIOR MÓVIL (Calendario, Citas, Clientes, Más)     -->
+  <!-- ========================================================================= -->
+  @if (!isSuperAdmin()) {
+    <nav
+      aria-label="Navegación móvil"
+      class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+    >
+      <div class="grid grid-cols-4 gap-1.5 max-w-md mx-auto">
+        <!-- Calendario -->
+        <a
+          routerLink="/admin/calendario"
+          routerLinkActive="bg-emerald-50 text-[#00A862] font-bold"
+          class="flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-2xl text-slate-500 hover:text-slate-800 transition-colors no-underline"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span class="text-[11px] leading-none">Calendario</span>
+        </a>
+
+        <!-- Citas -->
+        <a
+          routerLink="/admin/citas"
+          routerLinkActive="bg-emerald-50 text-[#00A862] font-bold"
+          class="relative flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-2xl text-slate-500 hover:text-slate-800 transition-colors no-underline"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          <span class="text-[11px] leading-none">Citas</span>
+          @if (nav.badgeCounts().pendingAppointments > 0) {
+            <span class="absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-900 text-[9px] font-black flex items-center justify-center">
+              {{ nav.badgeCounts().pendingAppointments }}
+            </span>
+          }
+        </a>
+
+        <!-- Clientes -->
+        <a
+          routerLink="/admin/clientes"
+          routerLinkActive="bg-emerald-50 text-[#00A862] font-bold"
+          class="flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-2xl text-slate-500 hover:text-slate-800 transition-colors no-underline"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span class="text-[11px] leading-none">Clientes</span>
+        </a>
+
+        <!-- Más (Abre el drawer lateral con el resto de módulos) -->
+        <button
+          type="button"
+          (click)="toggleSidebar()"
+          [ngClass]="nav.sidebarOpen() ? 'bg-emerald-50 text-[#00A862] font-bold' : 'text-slate-500 hover:text-slate-800'"
+          class="flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-2xl transition-colors cursor-pointer"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <span class="text-[11px] leading-none">Más</span>
+        </button>
+      </div>
+    </nav>
   }
 
 </div>

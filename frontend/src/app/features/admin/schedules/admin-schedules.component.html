@@ -1,4 +1,179 @@
-        <div class="bg-white rounded-[32px] border border-slate-200/80 shadow-xs p-6 flex flex-col gap-5">
+        <!-- ========================================================================= -->
+        <!-- VISTA MÓVIL DE HORARIOS Y BLOQUEOS (Tarjetas por día + Pausas)            -->
+        <!-- ========================================================================= -->
+        <div class="md:hidden flex flex-col gap-4">
+
+          <!-- Encabezado Móvil -->
+          <div class="px-1 pt-0.5">
+            <h1 class="text-[26px] font-black text-slate-900 tracking-tight leading-tight">
+              Horarios y bloqueos
+            </h1>
+            <p class="text-xs text-slate-500 font-medium mt-0.5">
+              Jornada semanal de atención y pausas programadas
+            </p>
+          </div>
+
+          <!-- Selector Segmentado -->
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/90">
+            <button
+              type="button"
+              (click)="schedulesTab.set('weekly')"
+              [ngClass]="schedulesTab() === 'weekly' ? 'bg-white text-slate-900 font-bold shadow-2xs' : 'text-slate-500 font-semibold'"
+              class="py-2.5 px-3 rounded-xl text-xs transition-all cursor-pointer text-center"
+            >
+              Jornada semanal
+            </button>
+            <button
+              type="button"
+              (click)="schedulesTab.set('blocks')"
+              [ngClass]="schedulesTab() === 'blocks' ? 'bg-white text-slate-900 font-bold shadow-2xs' : 'text-slate-500 font-semibold'"
+              class="py-2.5 px-3 rounded-xl text-xs transition-all cursor-pointer text-center"
+            >
+              Pausas y bloqueos
+            </button>
+          </div>
+
+          <!-- TAB 1: JORNADA SEMANAL (MÓVIL) -->
+          @if (schedulesTab() === 'weekly') {
+            <div class="flex flex-col gap-2.5">
+              @for (ws of weeklySchedules(); track ws.id) {
+                <div
+                  [ngClass]="ws.is_working_day ? 'bg-white border-slate-200/80' : 'bg-slate-50/80 border-slate-200/70 opacity-80'"
+                  class="rounded-2xl border shadow-2xs p-3.5 flex flex-col gap-3 transition-colors"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-sm font-bold text-slate-900">{{ ws.day_name }}</span>
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <span
+                        [ngClass]="ws.is_working_day ? 'bg-emerald-50 text-[#00A862] border-emerald-200/70' : 'bg-slate-200/70 text-slate-500 border-slate-200'"
+                        class="px-2.5 py-0.5 rounded-full border text-[11px] font-bold"
+                      >
+                        {{ ws.is_working_day ? 'Abierto' : 'Cerrado' }}
+                      </span>
+                      <input
+                        type="checkbox"
+                        [(ngModel)]="ws.is_working_day"
+                        class="w-4 h-4 rounded accent-[#00C975] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  @if (ws.is_working_day) {
+                    <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                      <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Apertura</label>
+                        <input
+                          type="time"
+                          [(ngModel)]="ws.open_time"
+                          class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Cierre</label>
+                        <input
+                          type="time"
+                          [(ngModel)]="ws.close_time"
+                          class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900"
+                        />
+                      </div>
+                      <div class="col-span-2">
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Intervalo de citas</label>
+                        <select
+                          [(ngModel)]="ws.slot_interval_minutes"
+                          class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                        >
+                          <option [value]="15">Cada 15 minutos</option>
+                          <option [value]="30">Cada 30 minutos</option>
+                          <option [value]="45">Cada 45 minutos</option>
+                          <option [value]="60">Cada 60 minutos</option>
+                        </select>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+
+              <button
+                type="button"
+                [disabled]="isSavingSchedules()"
+                (click)="saveWeeklySchedules()"
+                class="mt-1 w-full py-3 px-4 rounded-full bg-[#00C975] hover:bg-[#00b067] text-white text-sm font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                @if (isSavingSchedules()) {
+                  <span class="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                }
+                <span>{{ isSavingSchedules() ? 'Guardando jornadas...' : 'Guardar jornadas semanales' }}</span>
+              </button>
+            </div>
+          }
+
+          <!-- TAB 2: PAUSAS & BLOQUEOS (MÓVIL) -->
+          @if (schedulesTab() === 'blocks') {
+            <div class="flex flex-col gap-3">
+              <button
+                type="button"
+                (click)="openCreateBlockModal()"
+                class="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#00C975] hover:bg-[#00b067] text-white text-sm font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Nueva pausa o bloqueo</span>
+              </button>
+
+              @if (blockedSlots().length === 0) {
+                <div class="bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center gap-2">
+                  <p class="text-sm font-bold text-slate-700">No hay pausas ni bloqueos</p>
+                  <p class="text-xs text-slate-400">Programa almuerzos, capacitaciones o días libres.</p>
+                </div>
+              } @else {
+                <div class="flex flex-col gap-2.5">
+                  @for (slot of blockedSlots(); track slot.id) {
+                    <div class="bg-slate-50/90 rounded-2xl border border-dashed border-slate-300 p-3.5 flex flex-col gap-2.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <h3 class="text-sm font-bold text-slate-900 truncate">{{ slot.title }}</h3>
+                          <p class="text-xs font-semibold text-slate-600 mt-0.5">
+                            {{ slot.time_range }} · {{ slot.blocked_date || 'Todos los días' }}
+                          </p>
+                        </div>
+                        <span
+                          [ngClass]="slot.is_recurring ? 'bg-purple-50 text-purple-700 border-purple-200/70' : 'bg-slate-200/80 text-slate-700 border-slate-300/60'"
+                          class="px-2.5 py-0.5 rounded-full border text-[10px] font-bold shrink-0"
+                        >
+                          {{ slot.is_recurring ? 'Recurrente' : 'Puntual' }}
+                        </span>
+                      </div>
+
+                      <div class="pt-2 border-t border-slate-200/70 flex items-center gap-2">
+                        <button
+                          type="button"
+                          (click)="openEditBlockModal(slot)"
+                          class="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold text-center cursor-pointer transition-colors"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          (click)="deleteBlockedSlot(slot.id)"
+                          class="flex-1 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 text-xs font-bold text-center cursor-pointer transition-colors"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VISTA ESCRITORIO / TABLET (Tablas completas - sin cambios)                -->
+        <!-- ========================================================================= -->
+        <div class="hidden md:flex bg-white rounded-[32px] border border-slate-200/80 shadow-xs p-6 flex-col gap-5">
           
           <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
