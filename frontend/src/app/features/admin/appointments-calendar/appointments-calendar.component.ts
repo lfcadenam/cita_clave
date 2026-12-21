@@ -26,6 +26,7 @@ import {
   APPOINTMENT_STATUS_PRESENTATIONS,
   getAppointmentStatusBadgeClass,
   getAppointmentStatusCalendarClass,
+  getAppointmentStatusDotClass,
   getAppointmentStatusLabel
 } from '../../../core/models/appointment-status-presentation';
 import { AdminCustomer, CustomerAppointmentHistoryItem } from '../../../core/models/admin-customer.models';
@@ -2610,12 +2611,34 @@ export class AppointmentsCalendarComponent implements OnInit {
     }
   }
 
+  onMonthCellClicked(dateStr: string): void {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+    this.selectCalendarDay(dateStr, !isMobile);
+  }
+
+  getStatusDotClass(status: AppointmentStatus | string, attendanceConfirmedAt?: string | null): string {
+    return getAppointmentStatusDotClass(status, attendanceConfirmedAt);
+  }
+
+  selectedDayFormattedLabel = computed<string>(() => {
+    const dateStr = this.selectedDateStr();
+    if (!dateStr) return '';
+    const d = this.parseDateStrToLocalDate(dateStr);
+    const label = d.toLocaleDateString('es-CO', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long'
+    });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  });
+
   prev(): void {
     const d = new Date(this.currentDate());
     if (this.viewMode() === 'month') {
       d.setMonth(d.getMonth() - 1);
     } else if (this.viewMode() === 'week') {
       d.setDate(d.getDate() - 7);
+      this.selectedDateStr.set(this.formatDate(d));
     } else {
       d.setDate(d.getDate() - 1);
       this.selectedDateStr.set(this.formatDate(d));
@@ -2630,6 +2653,7 @@ export class AppointmentsCalendarComponent implements OnInit {
       d.setMonth(d.getMonth() + 1);
     } else if (this.viewMode() === 'week') {
       d.setDate(d.getDate() + 7);
+      this.selectedDateStr.set(this.formatDate(d));
     } else {
       d.setDate(d.getDate() + 1);
       this.selectedDateStr.set(this.formatDate(d));
@@ -3561,7 +3585,9 @@ export class AppointmentsCalendarComponent implements OnInit {
         this.isSavingAppointment.set(false);
         const serverMsg = err.error?.message 
           || (err.error?.errors ? Object.values(err.error.errors).flat().join(' ') : null);
-        this.conflictError.set(serverMsg || 'No se pudo guardar la cita. Revisa los datos o el horario.');
+        const finalMsg = serverMsg || 'No se pudo guardar la cita. Revisa los datos o el horario.';
+        this.conflictError.set(finalMsg);
+        this.nuvexNotify.error('Error al agendar cita', finalMsg);
         if (err.status === 0 || err.status >= 500) {
           this.loadAppointmentsForCurrentRange(true);
         }

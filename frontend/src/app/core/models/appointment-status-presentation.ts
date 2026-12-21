@@ -113,3 +113,13 @@ export function getAppointmentStatusCalendarClass(
 export function getAppointmentStatusLabel(status: AppointmentStatus | string): string {
   return getAppointmentStatusPresentation(status)?.label || status || 'Agendada';
 }
+
+export function getAppointmentStatusDotClass(
+  status: AppointmentStatus | string,
+  attendanceConfirmedAt?: string | null
+): string {
+  if (ATTENDANCE_COLOR_STATUSES.has(status)) {
+    return attendanceConfirmedAt ? 'bg-emerald-500' : 'bg-amber-500';
+  }
+  return getAppointmentStatusPresentation(status)?.dotClass || 'bg-slate-400';
+}
